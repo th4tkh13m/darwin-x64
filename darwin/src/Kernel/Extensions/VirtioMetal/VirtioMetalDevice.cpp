@@ -341,7 +341,9 @@ bool
 VirtioMetalDevice::setupInterrupt()
 {
     int type = 0;
-    if (fPCIDevice->getInterruptType(0, &type) != kIOReturnSuccess)
+    // msi-x where the platform delivers it (x86_64 has no legacy line), else the legacy line
+    int msi = IOVirtIOTransport::messagedInterruptIndex(fPCIDevice);
+    if (msi < 0 && fPCIDevice->getInterruptType(0, &type) != kIOReturnSuccess)
         return false;
 
     fWorkLoop = IOWorkLoop::workLoop();
@@ -350,11 +352,16 @@ VirtioMetalDevice::setupInterrupt()
     fInterruptSource = IOInterruptEventSource::interruptEventSource(
         this,
         OSMemberFunctionCast(IOInterruptEventAction, this, &VirtioMetalDevice::interruptOccurred),
-        fPCIDevice, 0);
+        fPCIDevice, msi >= 0 ? msi : 0);
     if (!fInterruptSource || fWorkLoop->addEventSource(fInterruptSource) != kIOReturnSuccess) {
         OSSafeReleaseNULL(fInterruptSource);
         OSSafeReleaseNULL(fWorkLoop);
         return false;
+    }
+    if (msi >= 0) {
+        VirtQueue *queues[] = { &fCmdQueue };
+        if (!fTransport.useMsix(queues, 1))
+            return false;
     }
     fUseInterrupts = true;
     return true;

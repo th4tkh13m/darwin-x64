@@ -33,7 +33,7 @@
             <key>IOMatchCategory</key>
             <string>IOAccelerator</string>
             <key>IOPCIPrimaryMatch</key>
-            <string>0x10901af4</string>
+            <string>0x10901af4 0x105e1af4</string>
             <key>IOProbeScore</key>
             <integer>5000</integer>
             <key>IOProviderClass</key>

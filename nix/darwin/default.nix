@@ -526,7 +526,7 @@ let
   # The arm64 set minus the ARM platform drivers; x86_64 gets its own platform expert.
   x86_64KextNames = [
     "PDX86PlatformExpert" "PDEcamPCI" "IOPCIFamily" "IOStorageFamily"
-    "IOVirtIOFamily" "IOVirtIONet" "IOVirtIOBlock" "VirtioFS" "IONetworkingFamily"
+    "IOVirtIOFamily" "IOVirtIONet" "IOVirtIOBlock" "VirtioFS" "VirtioMetal" "IONetworkingFamily"
     "corecrypto" "ext4" "AppleFileSystemDriver" "Ext4FileSystemDriver"
     "pthread" "amfi" "Sandbox" "PDWatchdog" "PDDiskImages2" "PDLifs" "PDKeyStore"
   ];
@@ -869,6 +869,18 @@ let
     src = xcselectSource;
     arch = "x86_64";
   };
+  metalX86_64Build = mkX86_64Build ./apple/metal.nix {
+    src = metalSource;
+    libobjc = libobjcX86_64Build;
+    corefoundation = coreFoundationX86_64Build;
+    foundation = foundationX86_64Build;
+    iokit = iokitX86_64Build;
+  };
+  metalSmokeX86_64Build = mkX86_64Build ../../test/metal {
+    libobjc = libobjcX86_64Build;
+    foundation = foundationX86_64Build;
+    metal = metalX86_64Build;
+  };
   splitBaseSystemX86_64Minimal = pkgs.runCommand "kido-basesystem-x86_64-0.1" { } ''
     mkdir -p "$out"
     for p in ${libSystemX86_64Build} ${icuCoreX86_64Build} ${libcxxabiDylibX86_64Build} ${libcxxDylibX86_64Build} \
@@ -934,6 +946,8 @@ in
     zshX86_64Build
     toyboxX86_64Build
     iconvX86_64Build
+    metalX86_64Build
+    metalSmokeX86_64Build
     foundationX86_64Build
     libobjcX86_64Build
     libcxxDylibX86_64Build

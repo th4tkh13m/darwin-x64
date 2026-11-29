@@ -38,6 +38,8 @@ let
     zshX86_64Build
     toyboxX86_64Build
     iconvX86_64Build
+    metalX86_64Build
+    metalSmokeX86_64Build
     libzDylibX86_64Build
     libbz2DylibX86_64Build
     liblzmaDylibX86_64Build
@@ -243,7 +245,7 @@ KLCONF
     kexts' = [
       "PDX86PlatformExpert" "IOPCIFamily" "corecrypto" "pthread" "amfi" "Sandbox" "PDEcamPCI"
       "IOStorageFamily" "ext4" "AppleFileSystemDriver" "Ext4FileSystemDriver"
-      "IOVirtIOFamily" "IONetworkingFamily" "IOVirtIOBlock" "IOVirtIONet" "VirtioFS"
+      "IOVirtIOFamily" "IONetworkingFamily" "IOVirtIOBlock" "IOVirtIONet" "VirtioFS" "VirtioMetal"
       "PDWatchdog" "PDDiskImages2" "PDLifs" "PDKeyStore"
     ];
   };
@@ -262,7 +264,7 @@ KLCONF
   rootfsX86_64 = pkgs.callPackage ./rootfs.nix {
     baseSystem = containerBaseSystemX86_64;
     extraPackages = [
-      zshX86_64Build toyboxX86_64Build iconvX86_64Build
+      zshX86_64Build toyboxX86_64Build iconvX86_64Build metalX86_64Build metalSmokeX86_64Build
       securityX86_64Build systemConfigurationNoConfigdX86_64 coreServicesX86_64Build
       libzDylibX86_64Build libbz2DylibX86_64Build liblzmaDylibX86_64Build libutilX86_64Build
       xcselectX86_64Build swVersX86_64Build

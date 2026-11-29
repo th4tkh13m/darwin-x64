@@ -42,6 +42,7 @@
         kernel = darwin.kernelArm64VirtBuild;
         kernel-x86_64 = darwin.kernelX86_64Build;
         kexts-x86_64 = darwin.kextsX86_64Build;
+        metal-x86_64 = darwin.metalX86_64Build;
         libsystem-x86_64 = darwin.libSystemX86_64Build;
         basesystem-x86_64 = darwin.splitBaseSystemX86_64Minimal;
         zsh-x86_64 = darwin.zshX86_64Build;
