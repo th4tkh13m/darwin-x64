@@ -208,6 +208,30 @@ EOF
     libSystem = libSystemX86_64Build;
     arch = "x86_64";
   };
+  klBinX86_64 = pkgs.callPackage ./kl.nix {
+    inherit kido;
+    inherit (toolchain) appleSdk;
+    darwinCrossToolchain = toolchain.darwinCrossToolchainX86_64;
+    libSystem = libSystemX86_64Build;
+    arch = "x86_64";
+  };
+  # kl on the native x86_64 image. kl.kido.sh has no x86_64 packages, so the image trusts its own
+  # root (kl-root-x86_64.1.json, public keys only; scripts/kl-x86_64-repo.sh makes it and the
+  # repository it signs). Roots come only from the primary repo, the local file:// one here, which
+  # holds just that root; packages come from the mirror, the host as kido's QEMU containers reach
+  # it (scripts/kl-x86_64-repo.sh serve), or wherever the repository is published.
+  klConfigX86_64 = pkgs.runCommand "kido-kl-config-x86_64-0.1" { } ''
+    install -Dm644 ${./kl-root-x86_64.1.json} $out/etc/kl/root.1.json
+    install -Dm644 ${./kl-root-x86_64.1.json} $out/private/var/db/kl/repo/v1/root.1.json
+    cat > $out/etc/kl.conf <<'KLCONF'
+repo = file:///private/var/db/kl/repo
+mirror = http://10.0.2.2:8088
+kl_version = v1
+channel = latest
+root_bootstrap = /etc/kl/root.1.json
+KLCONF
+    chmod 644 $out/etc/kl.conf
+  '';
   xnuLoaderX86_64 = (if pkgs.stdenv.hostPlatform.isx86_64 then pkgs else pkgs.pkgsCross.gnu64).callPackage ../../loader { arch = "x86_64"; };
   kcX86_64 = pkgs.callPackage ../toolchain/kc-arm64.nix {
     pname = "kido-kc-x86_64";
@@ -245,8 +269,8 @@ EOF
       ncursesDylibX86_64Build libeditX86_64Build curlX86_64Build
       nghttp2X86_64Build expatX86_64Build sqliteDylibX86_64Build
       libresslX86_64Build
-      certificatesBundleBuild containerLaunchdSettings
-      agentX86_64.root
+      certificatesBundleBuild containerLaunchdSettings klConfigX86_64
+      agentX86_64.root klBinX86_64.root
     ];
     inherit notices;
   };

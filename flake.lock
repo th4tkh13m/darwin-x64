@@ -3,11 +3,11 @@
     "kido": {
       "flake": false,
       "locked": {
-        "lastModified": 1795914364,
-        "narHash": "sha256-l+N4xpCh/uCUFuORImVyoG7sCZzV4FJCBAWvSTCTjso=",
+        "lastModified": 1795915483,
+        "narHash": "sha256-6jQSPWiX8tqwNTg8pTRZeraed2dO6uFv+i7RM/OUau4=",
         "owner": "th4tkh13m",
         "repo": "kido-x64",
-        "rev": "0e81ad22b585d6592022d7039648d8c22ddd89f5",
+        "rev": "d4a973a933367ee4bc48b8b5e9c4ce1e6ad96e5f",
         "type": "github"
       },
       "original": {

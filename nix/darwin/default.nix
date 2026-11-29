@@ -934,6 +934,10 @@ in
     zshX86_64Build
     toyboxX86_64Build
     iconvX86_64Build
+    foundationX86_64Build
+    libobjcX86_64Build
+    libcxxDylibX86_64Build
+    libcxxabiDylibX86_64Build
     ncursesDylibX86_64Build
     libeditX86_64Build
     libzDylibX86_64Build

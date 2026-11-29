@@ -16,10 +16,16 @@
 , appleSdk
 , libSystem
 , kido
+# arm64 for the shipping image, x86_64 for the native x86_64 port
+, arch ? "arm64"
 }:
 
 let
   version = kido.shortRev or "dev";
+  isArm = arch == "arm64";
+  rustTarget = if isArm then "aarch64-apple-darwin" else "x86_64-apple-darwin";
+  rustTargetEnv = builtins.replaceStrings [ "-" ] [ "_" ] rustTarget;
+  triple = "${arch}-apple-darwin20.4";
 
   # Provide rustlib/src/rust/library in rustc's sysroot so `-Z build-std` works purely offline
   # without touching the network.
@@ -64,8 +70,9 @@ let
     env = {
       RUSTC_BOOTSTRAP = "1";
       DARWIN_SDK_ROOT = sdkRoot;
-      CC_aarch64_apple_darwin = "${darwinCrossToolchain}/bin/arm64-apple-darwin20.4-clang";
-      AR_aarch64_apple_darwin = "${darwinCrossToolchain}/bin/arm64-apple-darwin20.4-ar";
+      "CC_${rustTargetEnv}" = "${darwinCrossToolchain}/bin/${triple}-clang";
+      "AR_${rustTargetEnv}" = "${darwinCrossToolchain}/bin/${triple}-ar";
+    } // lib.optionalAttrs isArm {
       CFLAGS_aarch64_apple_darwin = "-mcpu=apple-a10";
     };
 
@@ -97,7 +104,7 @@ let
         esac
         out_args+=("$a")
       done
-      exec "${darwinCrossToolchain}/bin/arm64-apple-darwin20.4-clang" \
+      exec "${darwinCrossToolchain}/bin/${triple}-clang" \
         -L"${libSystem}/usr/lib" \
         -Wl,-dylib_file,/usr/lib/system/libdyld.dylib:"${libSystem}/usr/lib/system/libdyld.dylib" \
         -Wl,-dylinker_install_name,/usr/lib/dyld \
@@ -112,12 +119,12 @@ let
       [source.vendored-sources]
       directory = "$vendor"
 
-      [target.aarch64-apple-darwin]
+      [target.${rustTarget}]
       linker = "$TMPDIR/darwin-linker"
-      ar = "${darwinCrossToolchain}/bin/arm64-apple-darwin20.4-ar"
+      ar = "${darwinCrossToolchain}/bin/${triple}-ar"
       rustflags = [
-        "-C", "target-cpu=apple-a10",
-        "-C", "target-feature=+aes,+neon",
+      ${lib.optionalString isArm ''"-C", "target-cpu=apple-a10",
+        "-C", "target-feature=+aes,+neon",''}
         "-C", "link-arg=-Wl,-dead_strip_dylibs",
         "-C", "link-arg=-Wl,-x",
       ]
@@ -136,17 +143,17 @@ let
         --no-default-features \
         --package kido-kl \
         --bin kl \
-        --target aarch64-apple-darwin \
+        --target ${rustTarget} \
         -Z build-std=core,alloc,std,panic_abort \
         -j "$NIX_BUILD_CORES"
 
-      # Record exact external crates resolved for aarch64-apple-darwin without publisher or dev deps.
+      # Record exact external crates resolved for the target without publisher or dev deps.
       cargo metadata \
         --offline \
         --locked \
         --format-version 1 \
         --no-default-features \
-        --filter-platform aarch64-apple-darwin \
+        --filter-platform ${rustTarget} \
         --manifest-path crates/kl/Cargo.toml \
         > "$TMPDIR/kl-metadata.json"
 
@@ -196,18 +203,19 @@ let
 
     installPhase = ''
       runHook preInstall
-      install -Dm755 target/aarch64-apple-darwin/release/kl "$out/bin/kl"
+      install -Dm755 target/${rustTarget}/release/kl "$out/bin/kl"
       install -Dm644 "$TMPDIR/kl-crates.json" "$out/share/kl-crates.json"
 
       # Mandatory linkage gate: must link ONLY /usr/lib/libSystem.B.dylib.
-      deps=$(arm64-apple-darwin20.4-otool -L "$out/bin/kl" \
+      deps=$(${triple}-otool -L "$out/bin/kl" \
         | tail -n +2 | awk '{ print $1 }' | LC_ALL=C sort)
       if [ "$deps" != "/usr/lib/libSystem.B.dylib" ]; then
         echo "ERROR: unexpected dynamic library dependencies in kl:" >&2
-        arm64-apple-darwin20.4-otool -L "$out/bin/kl" >&2
+        ${triple}-otool -L "$out/bin/kl" >&2
         exit 1
       fi
 
+    '' + lib.optionalString isArm ''
       # Mandatory ISA gate: ZERO ARMv8.1+/v8.3+/v8.4+ instructions (LSE, LRCPC/LRCPC2, FLAGM, SB, PAC).
       # Ignore non-code ASCII "for ARMv8, CRYPTOGAMS" literals placed in __TEXT,__text by ring's
       # OpenSSL assembly (where " CRY" = 0x59524320 coincidentally decodes as ldapurh).
@@ -259,6 +267,7 @@ let
           f"({ignored_ascii} verified CRYPTOGAMS ASCII literals skipped)"
       )
       PY
+    '' + ''
 
       runHook postInstall
     '';

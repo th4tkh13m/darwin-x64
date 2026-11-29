@@ -56,8 +56,8 @@ done
 [ -n "$OBJDUMP" ] && [ -x "$OBJDUMP" ] || { echo "check-gates: invalid --objdump" >&2; usage; }
 
 case "$ARCH" in
-  arm64|arm64e) ;;
-  *) echo "check-gates: unsupported --arch '$ARCH' (expected arm64 or arm64e)" >&2; exit 2 ;;
+  arm64|arm64e|x86_64) ;;
+  *) echo "check-gates: unsupported --arch '$ARCH' (expected arm64, arm64e or x86_64)" >&2; exit 2 ;;
 esac
 
 # Validate package name strictly against kl's check_name grammar (no traversal).
@@ -295,8 +295,15 @@ while IFS= read -r rel; do
   cpusubtype=$(printf '%s\n' "$hdr_line" | awk '{ print $3 }')
   filetype=$(printf '%s\n' "$hdr_line" | awk '{ print $5 }')
 
-  [ "$cputype" = "ARM64" ] || fail "Gate 1: '$rel' has cputype '$cputype', expected ARM64"
-  if [ "$ARCH" = "arm64" ]; then
+  if [ "$ARCH" = "x86_64" ]; then
+    [ "$cputype" = "X86_64" ] || fail "Gate 1: '$rel' has cputype '$cputype', expected X86_64"
+    case "$cpusubtype" in
+      ALL|LIB64|0|3) ;;
+      *) fail "Gate 1: '$rel' has cpusubtype '$cpusubtype', expected ALL for x86_64" ;;
+    esac
+  elif [ "$cputype" != "ARM64" ]; then
+    fail "Gate 1: '$rel' has cputype '$cputype', expected ARM64"
+  elif [ "$ARCH" = "arm64" ]; then
     case "$cpusubtype" in
       ALL|0) ;;
       *) fail "Gate 1: '$rel' has cpusubtype '$cpusubtype', expected ALL for arm64" ;;
@@ -397,6 +404,8 @@ echo "Gate 1 PASS [$PKG_NAME/$ARCH]: $macho_count Mach-O file(s) verified (ARM64
 # SM3/SM4, SHA3, LRCPC/2/3, JSConv (fjcvtzs), PAC, FlagM/2, BTI, SB, FRINTTS,
 # MTE, Specres, I8MM, BF16, WFxT, LS64, HBC, SVE/SVE2, SME, and MOPS.
 ARMV80_FORBIDDEN_RE='^(ldadd|stadd|swp|cas|casp|ldclr|stclr|ldset|stset|ldeor|steor|ldsmax|ldsmin|ldumax|ldumin|stsmax|stsmin|stumax|stumin|ldlar|stllr|sqrdmlah|sqrdmlsh|sdot|udot|usdot|sudot|fcmla|fcadd|fmlal|fmlsl|bfdot|bfmmla|bfcvt|bfmlal|smmla|ummla|usmmla|sha512h|sha512su|sm3|sm4|eor3|rax1|xar|bcax|ldapr|ldapur|stlur|ldap1|stl1|ldiapp|stilp|fjcvtzs|pac|aut|xpac|braa|brab|blraa|blrab|retaa|retab|eretaa|eretab|ldraa|ldrab|cfinv|setf8|setf16|rmif|axflag|xaflag|bti|sb$|frint32|frint64|irg$|gmi$|addg$|subg$|subp|stg$|stzg$|st2g$|stz2g$|stgp$|ldg|stgm$|stzgm$|cfp$|dvp$|cpp$|wfet$|wfit$|ld64b$|st64b|bc\.|whilel|whileh|whileg|ptrue|pfalse|ptest|rdvl|rdsvl|addvl|addpl|addsvl|addspl|cntb|cnth|cntw|cntd|smstart|smstop|zero$|mopa$|mops$|fmopa|fmops|cpyf?p|cpyf?m|cpyf?e|setg?p|setg?m|setg?e)'
+# For x86_64: forbid AVX-512, which not every x86_64 CPU has (operands in %zmm or %k mask registers).
+X86_64_FORBIDDEN_RE='%zmm|%k[0-7]'
 # For arm64e: forbid ARMv9-only SVE/SVE2/SME/MOPS instructions not in Apple arm64e baseline.
 ARM64E_FORBIDDEN_RE='^(whilel|whileh|whileg|ptrue|pfalse|ptest|rdvl|rdsvl|addvl|addpl|addsvl|addspl|cntb|cnth|cntw|cntd|smstart|smstop|zero$|mopa$|mops$|fmopa|fmops|cpyf?p|cpyf?m|cpyf?e|setg?p|setg?m|setg?e)'
 
@@ -410,6 +419,14 @@ while IFS= read -r rel; do
   [ "$insns" -gt 0 ] || fail "Gate 2: '$rel' produced 0 disassembled instructions"
   total_insns=$((total_insns + insns))
 
+  if [ "$ARCH" = "x86_64" ]; then
+    bad=$(LC_ALL=C grep -E "$X86_64_FORBIDDEN_RE" "$disasm" | awk '{ print $2 }' || true)
+    if [ -n "$bad" ]; then
+      summary=$(printf '%s\n' "$bad" | LC_ALL=C sort | uniq -c | head -n 20)
+      fail "Gate 2: AVX-512 instructions in '$rel' (x86_64):"$'\n'"$summary"
+    fi
+    continue
+  fi
   if [ "$ARCH" = "arm64" ]; then
     re="$ARMV80_FORBIDDEN_RE"
   else

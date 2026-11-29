@@ -28,7 +28,7 @@ Required:
 Optional:
   --kl-version VER      Repository schema version (default: v1)
   --channel CHAN        Repository channel: latest or nightly (default: latest)
-  --arch ARCH           Override architecture from manifest.json (arm64 or arm64e)
+  --arch ARCH           Override architecture from manifest.json (arm64, arm64e or x86_64)
   --packages LIST       Comma-separated subset of packages to pack incrementally
   --days N              Timestamp expiry lifetime in days (default: 7)
   --kl-repo BIN         Path to kl-repo binary (default: kl-repo on PATH)
@@ -116,7 +116,7 @@ elif [ "$ARCH" != "$MANIFEST_ARCH" ]; then
   exit 1
 fi
 case "$ARCH" in
-  arm64|arm64e) ;;
+  arm64|arm64e|x86_64) ;;
   *) echo "kl-build-repo: unsupported arch '$ARCH'" >&2; exit 1 ;;
 esac
 
@@ -168,7 +168,7 @@ if new_ver == prev_ver and active_idx_ver >= new_ver:
 # Seed CURRENT for any other architecture present in timestamp.json so
 # kl-repo timestamp never silently drops unchanged architectures.
 for other_arch, ref in ts.get("indexes", {}).items():
-    if other_arch == active_arch or other_arch not in ("arm64", "arm64e"):
+    if other_arch == active_arch or other_arch not in ("arm64", "arm64e", "x86_64"):
         continue
     sha = ref.get("sha256", "")
     size = ref.get("size", -1)

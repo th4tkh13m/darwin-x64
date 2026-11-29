@@ -93,6 +93,9 @@
         kl-arm64e-swift-runtime = kl.arm64e.swiftRuntime;
         kl-arm64e-standard = kl.arm64e.standard;
         kl-arm64e-all = kl.arm64e.all;
+        kl-x86_64-all = kl.x86_64.all;
+        kl-x86_64-standard = kl.x86_64.standard;
+        kl-x86_64-python3 = kl.x86_64.python3;
       };
     };
     in

@@ -53,6 +53,21 @@ kido load -i darwin.tar          # on the Mac: loads it as darwin:latest
 userland. kido-x64 runs it under KVM on an x86_64 Linux host. `.#kernel-x86_64`, `.#kexts-x86_64`,
 `.#loader-x86_64` and `.#basesystem-x86_64` build its parts.
 
+kl works on the native x86_64 image too. kl.kido.sh has arm64 packages only, so the x86_64 image
+trusts its own root (`nix/image/kl-root-x86_64.1.json`) and installs the x86_64 packages
+(`.#kl-x86_64-all`: python3, swift-runtime, libxml2 and the rest) from a repository you sign and
+serve yourself:
+
+```sh
+# once: build kl-repo in kido-x64 (cargo build --release -p kido-kl --features publisher --bin kl-repo)
+KL_REPO=../kido-x64/target/release/kl-repo scripts/kl-x86_64-repo.sh build   # keys, root, signed repo
+scripts/kl-x86_64-repo.sh serve        # http://10.0.2.2:8088, the image's kl mirror
+kido run --rm darwin sh -c 'kl update && kl add standard && python3 --version'
+```
+
+A fresh key pair makes a new `root.1.json`: copy it to `nix/image/kl-root-x86_64.1.json` and rebuild
+`.#oci-x86_64`, or the image will not trust the repository.
+
 `.#image` builds the same image as a plain directory with `kernel`, `initrd.cpio`, `disk.img` and
 `image.json`. `kido image import` reads that directory.
 

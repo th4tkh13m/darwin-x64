@@ -61,7 +61,7 @@ txt = open(p, "r", encoding="utf-8").read()
 a = "\t*-apple-ios*)\n\t\tac_sys_system=iOS\n\t\t;;"
 a_new = "\t*-apple-darwin*)\n\t\tac_sys_system=Darwin\n\t\t;;\n" + a
 b = "\t*-apple-ios*)\n\t\t_host_os=`echo $host | cut -d '-' -f3`"
-b_new = "\t*-apple-darwin*)\n\t\t_host_ident=arm64\n\t\t;;\n" + b
+b_new = "\t*-apple-darwin*)\n\t\t_host_ident=${if arch == "x86_64" then "x86_64" else "arm64"}\n\t\t;;\n" + b
 c = "\tac_sys_release=\n"
 c_new = '\tif test "$ac_sys_system" = Darwin; then ac_sys_release=25.5.0; else ac_sys_release=; fi\n'
 assert a in txt, "first cross-host case not found"
@@ -239,6 +239,13 @@ EOF
     export ac_cv_func_setresgid=no
     export ac_cv_func_lchflags=no
     export ac_cv_func_chflags=no
+  '' + lib.optionalString (arch == "x86_64") ''
+    # x86_64 libSystem exports these only as their 64-bit-inode $INODE64 symbols, which the SDK
+    # headers select; autoconf's plain-name link test misses them, and without them os.lstat()
+    # and stat(follow_symlinks=False) raise NotImplementedError
+    export ac_cv_func_lstat=yes
+    export ac_cv_func_fstatat=yes
+  '' + ''
 
     # Strictly disable GPL/non-base modules (readline, gdbm, dbm, tkinter, curses,
     # and OpenSSL 1.1.1+ _ssl/_hashlib; builtin pure-C HACL* hash modules remain active).
