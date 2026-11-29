@@ -30,6 +30,11 @@ let
   darwinCrossToolchain = pkgs.callPackage ./toolchain.nix {
     inherit nativeLd;
   };
+  # the same toolchain with x86_64-apple-darwin20.4-* wrappers, for the native x86_64 port
+  darwinCrossToolchainX86_64 = pkgs.callPackage ./toolchain.nix {
+    inherit nativeLd;
+    targetArch = "x86_64";
+  };
   nativeUnifdef = pkgs.callPackage ./unifdef.nix { };
   nativeMigcom = pkgs.callPackage ./migcom.nix { };
   hostOtoolBuild = pkgs.callPackage ./host-otool.nix { };
@@ -56,6 +61,7 @@ in
     iig
     nativeLd
     darwinCrossToolchain
+    darwinCrossToolchainX86_64
     nativeUnifdef
     nativeMigcom
     compilerRt

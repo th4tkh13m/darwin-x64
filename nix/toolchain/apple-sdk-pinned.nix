@@ -224,6 +224,7 @@ let
     # openlibm_complex.h defines a bare "I".
     [ "${root}/src/Libraries/libSystem/libc/libm/openlibm/include/openlibm_fenv.h" "usr/include/fenv.h" ]
     [ "${root}/src/Libraries/libSystem/libc/libm/openlibm/include/openlibm_fenv_arm.h" "usr/include/openlibm_fenv_arm.h" ]
+    [ "${root}/src/Libraries/libSystem/libc/libm/openlibm/include/openlibm_fenv_amd64.h" "usr/include/openlibm_fenv_amd64.h" ]
     # From cctools, not xnu: xnu's copy has no FAT_MAGIC_64/fat_arch_64, and
     # still does not as of xnu-12377. Same for arch.h.
     [ "${root}/tools/cctools/include/mach-o/fat.h" "usr/include/mach-o/fat.h" ]
@@ -379,10 +380,10 @@ stdenvNoCC.mkDerivation {
       mkdir -p "$_fw"
       {
         printf '%s\n' '--- !tapi-tbd' 'tbd-version: 4' \
-          'targets: [ arm64-macos ]' \
+          'targets: [ arm64-macos, x86_64-macos ]' \
           "install-name: '/System/Library/Frameworks/$_name.framework/Versions/A/$_name'" \
           "current-version: $_ver" 'compatibility-version: 1' \
-          'exports:' '  - targets: [ arm64-macos ]'
+          'exports:' '  - targets: [ arm64-macos, x86_64-macos ]'
         printf '    symbols: [ '
         _sep=
         while read -r symbol remainder; do
@@ -403,10 +404,10 @@ stdenvNoCC.mkDerivation {
     ${lib.concatMapStringsSep "\n" installFile (map (entry: { path = builtins.elemAt entry 0; target = builtins.elemAt entry 1; }) files)}
     {
       printf '%s\n' '--- !tapi-tbd' 'tbd-version: 4' \
-        'targets: [ arm64-macos ]' \
+        'targets: [ arm64-macos, x86_64-macos ]' \
         "install-name: '/usr/lib/libSystem.B.dylib'" \
         'current-version: 1292.100.5' 'compatibility-version: 1' \
-        'exports:' '  - targets: [ arm64-macos ]'
+        'exports:' '  - targets: [ arm64-macos, x86_64-macos ]'
       printf '    symbols: [ '
       separator=
       for source in ${lib.escapeShellArgs libSystemSymbolSources}; do
@@ -445,7 +446,7 @@ stdenvNoCC.mkDerivation {
       printf ' ]\n'
     }
     _cxxexp=${./libcxx-exports}
-    _alltargets='[ arm64-macos ]'
+    _alltargets='[ arm64-macos, x86_64-macos ]'
     emit_libcxxabi_doc() {
       printf '%s\n' '--- !tapi-tbd' 'tbd-version: 4' "targets: $_alltargets" \
         "install-name: '/usr/lib/libc++abi.dylib'" \
@@ -465,7 +466,7 @@ stdenvNoCC.mkDerivation {
       emit_libcxxabi_doc
     } > "$sdk/usr/lib/libc++.tbd"
     emit_libcxxabi_doc > "$sdk/usr/lib/libc++abi.tbd"
-    for arch in arm64; do
+    for arch in arm64 x86_64; do
       mkdir -p "$sdk/usr/include/$arch"
       ARCHS="$arch" SRCROOT=${root}/src/Libraries/libSystem/libc \
         DERIVED_FILES_DIR="$TMPDIR/libc-features" VARIANT_PLATFORM_NAME=macosx \

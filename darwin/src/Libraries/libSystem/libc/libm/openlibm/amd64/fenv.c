@@ -26,12 +26,16 @@
  * $FreeBSD: src/lib/msun/amd64/fenv.c,v 1.8 2011/10/21 06:25:31 das Exp $
  */
 
+/* The header's inlines must be the exported definitions here. math_private.h reaches
+ * openlibm_fenv_amd64.h before this file's own include, so on PureDarwin define __fenv_static
+ * ahead of every include - otherwise the header picks "static", the extern inline declarations
+ * below are ignored, and fegetround/fesetround/fegetexceptflag never get a symbol. */
+#if defined(_WIN32) || defined(__PUREDARWIN__)
+#define __fenv_static __attribute__ ((visibility("default")))
+#endif
+
 #include "bsd_fpu.h"
 #include "math_private.h"
-
-#ifdef _WIN32
-#define __fenv_static OLM_DLLEXPORT
-#endif
 #include <openlibm_fenv.h>
 
 #ifdef __GNUC_GNU_INLINE__

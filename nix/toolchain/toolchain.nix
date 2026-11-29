@@ -10,11 +10,13 @@
                else callPackage ./host-otool.nix { })
 , nativeLd
 , defaultSdkRoot ? "/usr/local/osxcross/SDK/MacOSX11.3.sdk"
+# the target the wrappers pin: arm64 for the shipping image, x86_64 for the native x86_64 port
+, targetArch ? "arm64"
 }:
 
 let
-  target = "arm64-apple-darwin20.4";
-  clangTarget = "arm64-apple-macosx26.5";
+  target = "${targetArch}-apple-darwin20.4";
+  clangTarget = "${targetArch}-apple-macosx26.5";
   clang = llvmPackages_21.clang-unwrapped;
   linkerArg = "-fuse-ld=${nativeLd}/bin/ld";
   lld = llvmPackages_21.lld;
@@ -28,7 +30,7 @@ let
   # (A10), which is ARMv8.0 and traps those as undefined instructions: the
   # symptom is SIGILL in the first process to execute one. Note -march=armv8-a
   # does NOT prevent this on Apple targets; only -mcpu does.
-  baselineCpu = [ "-mcpu=apple-a10" ];
+  baselineCpu = lib.optionals (targetArch == "arm64") [ "-mcpu=apple-a10" ];
 
   platformDefine = [ "-DXNU_PLATFORM_MacOSX=1" ];
 
@@ -71,7 +73,7 @@ let
       # outright for a target it does not apply to. mig preprocesses its .defs
       # with -arch x86_64 whatever the real target is, so this is not
       # hypothetical.
-      if [ "$prev" = -arch ] && [ "$a" != arm64 ]; then
+      if [ "$prev" = -arch ] && [ "$a" != ${targetArch} ]; then
         cpu=()
       fi
       prev="$a"
@@ -163,7 +165,7 @@ let
   ];
 in
 symlinkJoin {
-  name = "darwin-cross-toolchain-nix";
+  name = "darwin-cross-toolchain-nix" + lib.optionalString (targetArch != "arm64") "-${targetArch}";
   paths = tools ++ [ xcrunShim bareDsymutil ];
 
   meta = with lib; {

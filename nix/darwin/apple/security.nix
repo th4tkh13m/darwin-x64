@@ -8,6 +8,9 @@
 , libz
 , src
 , pname ? "kido-security"
+# the export list's $LEGACYMAC symbols exist only where SecCertificate.c renames the legacy
+# functions to them: arm64 macOS
+, arch ? "arm64"
 }:
 
 let
@@ -50,7 +53,7 @@ in
     mkdir -p "$fw/Versions/A/Headers"
     cp build-nix/src/Libraries/Security/libSecurity.dylib \
       "$fw/Versions/A/Security"
-    grep -v '^#' src/Libraries/Security/Security.exports | LC_ALL=C sort > exports.want
+    grep -v '^#' src/Libraries/Security/Security.exports ${lib.optionalString (arch != "arm64") "| grep -v 'LEGACYMAC$'"} | LC_ALL=C sort > exports.want
     "$NIX_DARWIN_TOOLCHAIN_DIR/arm64-apple-darwin20.4-nm" -gUj "$fw/Versions/A/Security" | LC_ALL=C sort > exports.have
     if ! cmp -s exports.want exports.have; then
       echo "src/Libraries/Security/Security.exports differs from what Security.framework exports:" >&2

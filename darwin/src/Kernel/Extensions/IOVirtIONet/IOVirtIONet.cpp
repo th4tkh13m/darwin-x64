@@ -364,15 +364,22 @@ void IOVirtIONet::pollTimerAction(OSObject *owner, IOTimerEventSource *sender)
 bool IOVirtIONet::setupInterrupt()
 {
     int type = 0;
+    // msi-x where the platform delivers it (x86_64 has no legacy line), else the legacy line
+    int msi = IOVirtIOTransport::messagedInterruptIndex(fPCIDevice);
 
-    if (fPCIDevice->getInterruptType(0, &type) != kIOReturnSuccess)
+    if (msi < 0 && fPCIDevice->getInterruptType(0, &type) != kIOReturnSuccess)
         return false;
     fInterruptSource = IOInterruptEventSource::interruptEventSource(this,
         OSMemberFunctionCast(IOInterruptEventAction, this, &IOVirtIONet::interruptOccurred),
-        fPCIDevice, 0);
+        fPCIDevice, msi >= 0 ? msi : 0);
     if (!fInterruptSource || fWorkLoop->addEventSource(fInterruptSource) != kIOReturnSuccess) {
         OSSafeReleaseNULL(fInterruptSource);
         return false;
+    }
+    if (msi >= 0) {
+        VirtQueue *queues[] = { &fRxQ, &fTxQ };
+        if (!fTransport.useMsix(queues, 2))
+            return false;
     }
     fUseInterrupts = true;
     fInterruptSource->enable();

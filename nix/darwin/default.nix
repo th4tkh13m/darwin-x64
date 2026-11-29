@@ -10,6 +10,7 @@ let
     iig
     nativeLd
     darwinCrossToolchain
+    darwinCrossToolchainX86_64
     nativeUnifdef
     nativeMigcom
     compilerRt
@@ -127,6 +128,24 @@ let
     in
     pkgs.callPackage f (builtins.intersectAttrs (builtins.functionArgs f) common // deps);
 
+  mkPureDarwinBuildX86_64 = args: mkPureDarwinBuild ({ pdArch = "x86_64"; osxArch = "x86_64"; } // args);
+  # mkArm64Build for the native x86_64 port: x86_64 wrappers, x86_64 libSystem
+  mkX86_64Build = file: deps:
+    let
+      f = import file;
+      common = {
+        inherit nativeLd;
+        darwinCrossToolchain = darwinCrossToolchainX86_64;
+        targetTriple = "x86_64-apple-darwin20.4";
+        # recipes default arch to arm64 and pass it as -arch, which would override the wrappers
+        arch = "x86_64";
+        libSystem = libSystemX86_64Build;
+        libcxxDylib = libcxxDylibX86_64Build;
+        libcxxabiDylib = libcxxabiDylibX86_64Build;
+      };
+    in
+    pkgs.callPackage f (builtins.intersectAttrs (builtins.functionArgs f) common // deps);
+
   libSystemArm64Build = mkPureDarwinBuild {
     pname = "kido-libsystem";
     src = libSystemSource;
@@ -137,6 +156,18 @@ let
     installKernel = false;
     installLibSystem = true;
     osxArch = "arm64e";
+  };
+  libSystemX86_64Build = mkPureDarwinBuild {
+    pname = "kido-libsystem-x86_64";
+    src = libSystemSource;
+    buildTargets = [ "libSystem_B_stub" "libDER_static" "dyld" "libsystem_kernel_static" "libdispatch_static" "XPC_libnv_static" "XPC_libinfo_static" "XPC_libxpc_static" "XPC_launchd_static" "XPC_launchd_mig_static" "XPC_notify_client_static" "notifyd" "logd" ];
+    enableUserspace = false;
+    enableKernel = false;
+    installUserland = false;
+    installKernel = false;
+    installLibSystem = true;
+    pdArch = "x86_64";
+    osxArch = "x86_64";
   };
   libSystemXpcArm64Build = mkPureDarwinBuild {
     pname = "kido-libsystem-xpc-arm64";
@@ -467,6 +498,50 @@ let
     xnuKernelConfig = "RELEASE";
     extraCmakeFlags = [ "-DPUREDARWIN_ARM64_MACHINE_CONFIG=VIRT" ];
   };
+  # The native x86_64 port: XNU's X86_64 config (RELEASE_X86_64), booted by the loader's
+  # BOOTX64.EFI under OVMF on an x86_64 KVM host.
+  kernelX86_64Build = mkPureDarwinBuild {
+    pname = "kido-kernel-x86_64";
+    src = kernelSource;
+    buildTargets = [ "xnu" ];
+    enableUserspace = false;
+    installUserland = false;
+    installKernel = true;
+    xnuKernelConfig = "RELEASE";
+    pdArch = "x86_64";
+    osxArch = "x86_64";
+  };
+  xnuHeadersX86_64Build = (mkPureDarwinBuild {
+    pname = "kido-xnu-headers-x86_64";
+    src = xnuHeadersSource;
+    buildTargets = [ "xnu_headers.extproj" ];
+    enableUserspace = false;
+    installUserland = false;
+    installKernel = false;
+    installXnuHeaders = true;
+    xnuKernelConfig = "RELEASE";
+    pdArch = "x86_64";
+    osxArch = "x86_64";
+  }).overrideAttrs xnuHeadersPostPatch;
+  # The arm64 set minus the ARM platform drivers; x86_64 gets its own platform expert.
+  x86_64KextNames = [
+    "PDX86PlatformExpert" "PDEcamPCI" "IOPCIFamily" "IOStorageFamily"
+    "IOVirtIOFamily" "IOVirtIONet" "IOVirtIOBlock" "VirtioFS" "IONetworkingFamily"
+    "corecrypto" "ext4" "AppleFileSystemDriver" "Ext4FileSystemDriver"
+    "pthread" "amfi" "Sandbox" "PDWatchdog" "PDDiskImages2" "PDLifs" "PDKeyStore"
+  ];
+  kextsX86_64Build = mkPureDarwinBuild ({
+    pname = "kido-kexts-x86_64";
+    src = kextsOnlySource;
+    buildTargets = map (k: if lib.elem k [ "PDEcamPCI" "IOPCIFamily" "IOStorageFamily" ] || k == "PDX86PlatformExpert" then k else "${k}.kext") x86_64KextNames;
+    enableUserspace = false;
+    installUserland = false;
+    installKernel = false;
+    installKexts = true;
+    installKextNames = map (k: "${k}.kext") x86_64KextNames;
+    pdArch = "x86_64";
+    osxArch = "x86_64";
+  } // kextsOnlyArgs xnuHeadersX86_64Build);
   kextsArm64Build = mkPureDarwinBuild ({
     pname = "kido-kexts-arm64";
     src = kextsOnlySource;
@@ -508,6 +583,308 @@ let
       cp analyzer-report.txt $out/
     '';
   });
+  # ---- the native x86_64 port: the arm64 base system, rebuilt from the same recipes ----
+  libSystemXpcX86_64Build = mkPureDarwinBuild {
+    pname = "kido-libsystem-xpc-x86_64";
+    pdArch = "x86_64";
+    osxArch = "x86_64";
+    src = libSystemSource;
+    buildTargets = [ "XPC_launchd_static" "XPC_launchd_mig_static" "XPC_libxpc_static" "XPC_libinfo_static" "XPC_libnv_static" "CrashReporterClient" ];
+    enableUserspace = false;
+    enableKernel = false;
+    installUserland = false;
+    installKernel = false;
+    installXpcDev = true;
+  };
+  libcxxabiDylibX86_64Build = mkX86_64Build ./apple/libcxxabi-dylib.nix { src = libcxxDylibSource; arch = "x86_64"; };
+  libcxxDylibX86_64Build = mkX86_64Build ./apple/libcxx-dylib.nix { src = libcxxDylibSource; arch = "x86_64"; };
+  icuCoreX86_64Build = mkX86_64Build ./apple/icucore.nix { icuSrc = pkgs.icu.src; };
+  libobjcX86_64Build = mkX86_64Build ./apple/libobjc.nix { src = objcSource; arch = "x86_64"; };
+  coreFoundationX86_64Build = mkX86_64Build ./apple/corefoundation.nix {
+    icu = icuCoreX86_64Build;
+    src = "${coreFoundationSource}/src/Frameworks/CoreFoundation";
+    pdCompatInclude = "${coreFoundationSource}/src/Libraries/libSystem/libc/pd-compat-include";
+    libobjc = libobjcX86_64Build;
+    foundationSrc = "${foundationSource}/src/Frameworks/Foundation";
+  };
+  foundationX86_64Build = mkX86_64Build ./apple/foundation.nix {
+    libobjc = libobjcX86_64Build;
+    corefoundation = coreFoundationX86_64Build;
+    libffi = libffiX86_64Build;
+    # NSXML is implemented over libxml2, as Apple's is.
+    libxml2 = libxml2X86_64Build;
+    # libSystem exports the DNSService* API but installs no header.
+    dnssdInclude = ../../darwin/src/Libraries/mDNSResponder/mDNSShared;
+    # Likewise notify_post/notify_register_dispatch.
+    notifyInclude = ../../darwin/src/Libraries/XPC/notify;
+    src = "${foundationSource}/src/Frameworks/Foundation";
+  };
+  iokitCFStaticX86_64Build = (mkPureDarwinBuild {
+      pname = "kido-iokitcf-static-x86_64";
+      pdArch = "x86_64";
+      osxArch = "x86_64";
+      src = iokitCFSource;
+      buildTargets = [ "IOKitCF" ];
+      enableProjects = false;
+      enableKernel = false;
+      enableUserspace = false;
+      installUserland = false;
+      installKernel = false;
+      extraCmakeFlags = [
+        "-DPUREDARWIN_ENABLE_IOKITCF=ON"
+        "-DPUREDARWIN_COREFOUNDATION_PREFIX=${coreFoundationX86_64Build}"
+        "-DPUREDARWIN_LIBOBJC_PREFIX=${libobjcX86_64Build}"
+        "-DPUREDARWIN_FOUNDATION_PREFIX=${foundationX86_64Build}"
+      ];
+    }).overrideAttrs (old: {
+      installPhase = ''
+        runHook preInstall
+        mkdir -p "$out/usr/lib/system"
+        cp build-nix/src/Libraries/IOKit/libIOKitCF.a "$out/usr/lib/system/"
+        mkdir -p "$out/include"
+        cp -a src/Libraries/IOKit/iokituser/include/IOKit "$out/include/"
+        runHook postInstall
+      '';
+    });
+  iokitX86_64Build = mkX86_64Build ./apple/iokit.nix {
+    corefoundation = coreFoundationX86_64Build;
+    iokitCFStatic = iokitCFStaticX86_64Build;
+    # IOKitCF's hid.subproj has ObjC (HIDDeviceBase.m et al) subclassing NSObject
+    libobjc = libobjcX86_64Build;
+    foundation = foundationX86_64Build;
+  };
+  launchdX86_64Build = mkX86_64Build ./apple/launchd.nix {
+    xpcDev = libSystemXpcX86_64Build;
+    corefoundation = coreFoundationX86_64Build;
+    iokit = iokitX86_64Build;
+    src = libSystemSource;
+  };
+  launchctlX86_64Build = mkX86_64Build ./apple/launchctl.nix {
+    xpcDev = libSystemXpcX86_64Build;
+    corefoundation = coreFoundationX86_64Build;
+    iokit = iokitX86_64Build;
+    src = libSystemSource;
+  };
+  libffiX86_64Build = mkX86_64Build ./third-party/xorg-cross-lib.nix {
+    pname = "kido-libffi";
+    version = pkgs.libffiReal.version;
+    src = pkgs.libffiReal.src;
+    configureFlags = [
+      "--disable-docs"
+      "--disable-multi-os-directory"
+    ];
+  };
+  libxml2X86_64Build = mkX86_64Build ./third-party/libxml2.nix {
+    inherit (pkgs) libxml2 meson ninja python3 git;
+  };
+  ncursesX86_64Build = mkX86_64Build ./third-party/ncurses.nix { ncurses = pkgs.ncurses; };
+  ncursesDylibX86_64Build = mkX86_64Build ./third-party/ncurses-dylib { ncurses = pkgs.ncurses; arch = "x86_64"; };
+  libeditX86_64Build = mkX86_64Build ./third-party/libedit {
+    inherit (pkgs) libedit;
+    ncurses = ncursesDylibX86_64Build;
+  };
+  zshX86_64Build = mkX86_64Build ./third-party/zsh.nix {
+    zsh = pkgs.zsh;
+    ncurses = ncursesX86_64Build;
+    libiconv = iconvX86_64Build;
+  };
+  iconvX86_64Build = mkX86_64Build ./third-party/libiconv { arch = "x86_64"; };
+  xvfbZlibX86_64Build = mkX86_64Build ./third-party/xvfb-zlib.nix { inherit (pkgs) zlib; };
+  toyboxX86_64Build = mkX86_64Build ./third-party/toybox.nix { zlib = xvfbZlibX86_64Build; };
+  userlandX86_64Build = mkPureDarwinBuild {
+    pname = "kido-userland-x86_64";
+    pdArch = "x86_64";
+    osxArch = "x86_64";
+    src = userlandSource;
+    buildTargets = [ "doubleagentd" "ps" "killall" "pkill" "mkfile" "sync" "sysctl" "vm_stat" "hostinfo" "dmesg" "purge" "reboot" "halt" "poweroff" "shutdown" "netsetup" "ping" "mount" "umount" "ext4tool" "ext4_util" "mdnsd" "kido-dmesg-save" "sh" "gpt" ]
+      # shell_cmds (+ tsort/uuencode/uudecode)
+      ++ [ "basename" "chown" "dirname" "echo" "false" "getopt" "hostname" "jot" "kill" "logname" "mktemp" "nice" "nohup" "passwd" "printenv" "pwd" "renice" "seq" "shlock" "sleep" "tee" "test_cmd" "true" "tsort" "uname" "yes" "uuencode" "uudecode" ]
+      # text_cmds
+      ++ [ "banner" "cat" "colrm" "comm" "cut" "expand" "fold" "head" "lam" "look" "nl" "paste" "rev" "split" "tail" "tr" "unexpand" "uniq" "wc" ];
+    enableProjects = false;
+    enableKernel = false;
+    enableLibraries = false;
+    enableTools = false;
+    installUserland = true;
+    installKernel = false;
+    prebuiltLibSystem = libSystemX86_64Build;
+  };
+  libzDylibX86_64Build = mkX86_64Build ./third-party/libz-dylib.nix {
+    inherit (pkgs) zlib;
+    arch = "x86_64";
+  };
+  libbz2DylibX86_64Build = mkX86_64Build ./third-party/libbz2-dylib {
+    inherit (pkgs) bzip2;
+    arch = "x86_64";
+  };
+  liblzmaDylibX86_64Build = mkX86_64Build ./third-party/liblzma-dylib {
+    inherit (pkgs) xz;
+    arch = "x86_64";
+  };
+  libutilX86_64Build = mkX86_64Build ./third-party/libutil { arch = "x86_64"; };
+  expatX86_64Build = mkX86_64Build ./third-party/expat { arch = "x86_64"; };
+  sqliteDylibX86_64Build = mkX86_64Build ./third-party/sqlite { arch = "x86_64"; };
+  nghttp2X86_64Build = mkX86_64Build ./third-party/nghttp2 { arch = "x86_64"; };
+  libresslX86_64Build = mkX86_64Build ./third-party/libressl { arch = "x86_64"; };
+  systemConfigurationX86_64Build = (mkPureDarwinBuildX86_64 {
+      pname = "kido-systemconfiguration-x86_64";
+      src = systemConfigurationSource;
+      buildTargets = [ "SystemConfiguration" "configd" "bootplib_static" "ipconfiguration_static" "ipconfig" ];
+      enableProjects = false;
+      enableKernel = false;
+      enableUserspace = false;
+      installUserland = false;
+      installKernel = false;
+      extraCmakeFlags = [
+        "-DPUREDARWIN_ENABLE_SYSTEMCONFIGURATION=ON"
+        "-DPUREDARWIN_COREFOUNDATION_PREFIX=${coreFoundationX86_64Build}"
+        "-DPUREDARWIN_LIBOBJC_PREFIX=${libobjcX86_64Build}"
+        "-DPUREDARWIN_SECURITY_PREFIX=${securityX86_64Build}"
+        # InterfaceNamer drives the interface-naming user client through
+        # IOKitUser's CF-based IOKitLib.
+        "-DPUREDARWIN_IOKIT_PREFIX=${iokitX86_64Build}"
+        "-DPUREDARWIN_SYMPTOMREPORTER_PREFIX=${symptomReporterX86_64Build}"
+      ];
+    }).overrideAttrs (old: {
+      installPhase = ''
+        runHook preInstall
+        fw="$out/System/Library/Frameworks/SystemConfiguration.framework"
+        mkdir -p "$fw/Versions/A/Headers"
+        cp build-nix/src/Libraries/SystemConfiguration/libSystemConfiguration.dylib \
+          "$fw/Versions/A/SystemConfiguration"
+        cp -a src/Libraries/SystemConfiguration/include/SystemConfiguration/. \
+          "$fw/Versions/A/Headers/"
+        # Resources the framework looks up at runtime: the localized
+        # interface-name strings and NetworkConfiguration.plist, which
+        # InterfaceNamer consults while naming. Without them every
+        # lookup logs "failed to get resource url" and falls back to an
+        # empty strings table.
+        mkdir -p "$fw/Versions/A/Resources"
+        cp src/Libraries/SystemConfiguration/SystemConfiguration.fproj/NetworkConfiguration.plist \
+          "$fw/Versions/A/Resources/"
+        # CFBundleGetBundleWithIdentifier needs the identifier from Info.plist
+        cp src/Libraries/SystemConfiguration/SystemConfiguration.fproj/Info.plist \
+          "$fw/Versions/A/Resources/"
+        cp -a src/Libraries/SystemConfiguration/SystemConfiguration.fproj/en.lproj \
+          "$fw/Versions/A/Resources/"
+        ln -s A "$fw/Versions/Current"
+        ln -s Versions/Current/SystemConfiguration "$fw/SystemConfiguration"
+        ln -s Versions/Current/Headers "$fw/Headers"
+        ln -s Versions/Current/Resources "$fw/Resources"
+        # Flat dylib alias, as Security.framework and OpenGL have.
+        mkdir -p "$out/usr/lib"
+        ln -s "../../System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration" \
+          "$out/usr/lib/libSystemConfiguration.dylib"
+        mkdir -p "$out/include"
+        cp -a src/Libraries/SystemConfiguration/include/SystemConfiguration "$out/include/"
+        # configd, the SCDynamicStore server, plus its launchd job.
+        mkdir -p "$out/usr/libexec" "$out/System/Library/LaunchDaemons"
+        cp build-nix/src/Libraries/SystemConfiguration/configd.tproj/configd \
+          "$out/usr/libexec/configd"
+        cp src/Libraries/SystemConfiguration/configd.tproj/com.apple.configd.plist \
+          "$out/System/Library/LaunchDaemons/"
+        # Builtin plugins live inside configd, but plugin_support.c still
+        # discovers them by walking /System/Library/SystemConfiguration
+        # for bundles, so each one needs its Info.plist installed.
+        # IPConfiguration is builtin too, but its sources live in the
+        # bootp project rather than under Plugins/, and its plist is
+        # generated by src/Libraries/bootp/CMakeLists.txt.
+        for p in PreferencesMonitor LinkConfiguration KernelEventMonitor IPMonitor InterfaceNamer; do
+          d="$out/System/Library/SystemConfiguration/$p.bundle/Contents"
+          mkdir -p "$d"
+          # The build-dir copy, not the source one: these plists set
+          # CFBundleIdentifier to Xcode's $(PRODUCT_BUNDLE_IDENTIFIER),
+          # and configd skips any bundle whose identifier does not
+          # resolve. The build substitutes it; the source cannot.
+          cp "build-nix/src/Libraries/SystemConfiguration/configd.tproj/plugin-plists/$p/Info.plist" "$d/"
+        done
+        d="$out/System/Library/SystemConfiguration/IPConfiguration.bundle/Contents"
+        mkdir -p "$d"
+        cp "build-nix/src/Libraries/bootp/plugin-plists/IPConfiguration/Info.plist" "$d/"
+        # ipconfig(8): SystemStarter runs `ipconfig waitall` to block
+        # until every interface has finished configuring.
+        mkdir -p "$out/usr/sbin"
+        cp build-nix/src/Libraries/bootp/ipconfig "$out/usr/sbin/ipconfig"
+        runHook postInstall
+      '';
+    });
+  curlX86_64Build = mkX86_64Build ./third-party/curl {
+    libressl = libresslX86_64Build;
+    nghttp2 = nghttp2X86_64Build;
+    systemConfiguration = systemConfigurationX86_64Build;
+  };
+  securityX86_64Build = mkX86_64Build ./apple/security.nix {
+    pname = "kido-security-x86_64-x86_64";
+    mkPureDarwinBuild = mkPureDarwinBuildX86_64;
+    corefoundation = coreFoundationX86_64Build;
+    libobjc = libobjcX86_64Build;
+    foundation = foundationX86_64Build;
+    sqlite = sqliteDylibX86_64Build.dev;
+    src = securitySource;
+    libressl = libresslX86_64Build;
+    libz = libzDylibX86_64Build;
+  };
+  # Apple's SymptomReporter is a private framework with no source and
+  # no SDK header; this is PureDarwin's own, recording symptoms through
+  # os_log. bootp's IPConfiguration plugin is the consumer.
+  symptomReporterX86_64Build =
+    (mkPureDarwinBuildX86_64 {
+      pname = "kido-symptomreporter";
+      src = symptomReporterSource;
+      buildTargets = [ "SymptomReporter" ];
+      enableProjects = false;
+      enableKernel = false;
+      enableUserspace = false;
+      installUserland = false;
+      installKernel = false;
+      extraCmakeFlags = [
+        "-DPUREDARWIN_ENABLE_SYMPTOMREPORTER=ON"
+      ];
+    }).overrideAttrs (old: {
+      installPhase = ''
+        runHook preInstall
+        fw="$out/System/Library/PrivateFrameworks/SymptomReporter.framework"
+        mkdir -p "$fw/Versions/A/Headers"
+        cp build-nix/src/Libraries/SymptomReporter/libSymptomReporter.dylib \
+          "$fw/Versions/A/SymptomReporter"
+        cp -a src/Libraries/SymptomReporter/include/SymptomReporter/. \
+          "$fw/Versions/A/Headers/"
+        ln -s A "$fw/Versions/Current"
+        ln -s Versions/Current/SymptomReporter "$fw/SymptomReporter"
+        ln -s Versions/Current/Headers "$fw/Headers"
+        mkdir -p "$out/include"
+        cp -a src/Libraries/SymptomReporter/include/SymptomReporter "$out/include/"
+        runHook postInstall
+      '';
+    });
+  coreServicesX86_64Build = mkX86_64Build ./apple/coreservices.nix {
+    src = coreServicesSource;
+    corefoundation = coreFoundationX86_64Build;
+  };
+  swVersX86_64Build = mkX86_64Build ./apple/sw_vers.nix {
+    src = swVersSource;
+    arch = "x86_64";
+  };
+  xcselectX86_64Build = mkX86_64Build ./apple/xcselect.nix {
+    src = xcselectSource;
+    arch = "x86_64";
+  };
+  splitBaseSystemX86_64Minimal = pkgs.runCommand "kido-basesystem-x86_64-0.1" { } ''
+    mkdir -p "$out"
+    for p in ${libSystemX86_64Build} ${icuCoreX86_64Build} ${libcxxabiDylibX86_64Build} ${libcxxDylibX86_64Build} \
+             ${libobjcX86_64Build} ${coreFoundationX86_64Build} ${foundationX86_64Build} ${iokitX86_64Build} \
+             ${launchdX86_64Build} ${launchctlX86_64Build}; do
+      cp -a "$p"/. "$out/"
+      chmod -R u+w "$out"
+    done
+    if [ -e "$out/pd-sbin/launchd" ]; then
+      mkdir -p "$out/sbin"
+      cp "$out/pd-sbin/launchd" "$out/sbin/launchd"
+      rm -rf "$out/pd-sbin"
+    fi
+    cp -a ${userlandX86_64Build}/. "$out/"
+    chmod -R u+w "$out"
+  '';
   splitBaseSystemArm64VirtMinimalRelease = pkgs.runCommand "kido-basesystem-arm64-virt-minimal-release-0.1" { } ''
     mkdir -p "$out"
     cp -a ${libSystemArm64Build}/. "$out/"
@@ -552,6 +929,29 @@ in
     foundationArm64Build
     iconvArm64eBuild
     kernelArm64VirtBuild
+    kernelX86_64Build
+    splitBaseSystemX86_64Minimal
+    zshX86_64Build
+    toyboxX86_64Build
+    iconvX86_64Build
+    ncursesDylibX86_64Build
+    libeditX86_64Build
+    libzDylibX86_64Build
+    libbz2DylibX86_64Build
+    liblzmaDylibX86_64Build
+    libutilX86_64Build
+    expatX86_64Build
+    sqliteDylibX86_64Build
+    nghttp2X86_64Build
+    libresslX86_64Build
+    systemConfigurationX86_64Build
+    curlX86_64Build
+    securityX86_64Build
+    coreServicesX86_64Build
+    swVersX86_64Build
+    xcselectX86_64Build
+    libSystemX86_64Build
+    kextsX86_64Build
     kextsArm64Build
     virtiofsAnalyzeBuild
     libeditArm64Build

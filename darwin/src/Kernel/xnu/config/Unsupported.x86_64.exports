@@ -15,6 +15,7 @@ _ml_cpu_int_event_time
 _ml_get_apicid
 _ml_get_maxbusdelay
 _ml_get_maxsnoop
+_ml_set_max_cpus
 _mountroot_post_hook
 _mp_rendezvous
 _mp_rendezvous_no_intrs

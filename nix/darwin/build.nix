@@ -49,6 +49,8 @@
 , prebuiltLibSystem ? null
 , xnuKernelConfig ? "RELEASE"
 , osxArch ? "arm64"
+# PUREDARWIN_ARCH: arm64 for the shipping image, x86_64 for the native x86_64 port
+, pdArch ? "arm64"
 , extraCmakeFlags ? [ ]
 # libdyld needs compiler-rt for __isPlatformVersionAtLeast (@available's backend)
 , compilerRt
@@ -168,7 +170,7 @@ EOF
       -DLIBXML2_INCLUDE_DIR=${libxml2Include} \
       -DLIBXML2_LIBRARY=${libxml2Library} \
       -DPUREDARWIN_MACOSX_SDK="$DARWIN_SDK_ROOT" \
-      -DPUREDARWIN_ARCH=arm64 \
+      -DPUREDARWIN_ARCH=${pdArch} \
       -DPUREDARWIN_OSX_ARCH=${osxArch} \
       -DPUREDARWIN_COMPILER_RT_PREFIX=${compilerRt} \
       -DPUREDARWIN_ENABLE_PROJECTS=${if enableProjects then "ON" else "OFF"} \

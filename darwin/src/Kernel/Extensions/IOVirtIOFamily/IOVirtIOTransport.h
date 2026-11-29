@@ -127,6 +127,16 @@ public:
     enum { kNoVector = 0xffff };
     bool setMsixVectors(VirtQueue *vq, uint16_t queueVector, uint16_t configVector);
 
+    // The pci nub's first message-signalled interrupt source: IOPCIFamily lists MSI/MSI-X sources
+    // after the legacy line (index 0) when the platform can deliver them, as x86_64's does, which
+    // has no legacy line at all. -1 when there are none, as on the arm64 boards.
+    static int messagedInterruptIndex(IOPCIDevice *pci);
+    // Routes the given queues to msi-x table entry 0, the one vector IOPCIFamily allocates per
+    // function, with config changes silent. From then on readIsr() reports a queue interrupt:
+    // with msi-x the device leaves the ISR alone, so the drivers' ISR check would drop them all.
+    bool useMsix(VirtQueue *const *queues, unsigned count);
+    bool usesMsix() const { return fMsix; }
+
 private:
     bool reset();
 
@@ -147,4 +157,5 @@ private:
     enum { kMaxSharedMemoryCaps = 4 };
     SharedMemoryCap    fShm[kMaxSharedMemoryCaps];
     unsigned           fShmCount;
+    bool               fMsix;
 };

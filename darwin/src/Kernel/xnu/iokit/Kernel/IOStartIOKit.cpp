@@ -98,8 +98,16 @@ IOKitInitializeTime( void )
 		IOService::getServiceRoot()->waitQuiet(&q);
 	}
 #if defined(__i386__) || defined(__x86_64__)
-	IOService::waitForService(
-		IOService::resourceMatching("IONVRAM"), &t );
+	// AppleEFINVRAM publishes IONVRAM on a Mac; KidoDarwin's x86_64 platform has no NVRAM driver,
+	// so kido_nvram_wait=0 skips what would otherwise always run out its 30 s
+	uint32_t nvram_wait = 30;
+	PE_parse_boot_argn("kido_nvram_wait", &nvram_wait, sizeof(nvram_wait));
+	if (nvram_wait != 0) {
+		mach_timespec_t n = { nvram_wait, 0 };
+
+		IOService::waitForService(
+			IOService::resourceMatching("IONVRAM"), &n );
+	}
 #endif
 
 	clock_initialize_calendar();

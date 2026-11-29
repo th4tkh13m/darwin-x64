@@ -1976,6 +1976,116 @@ EFI_STATUS dt_build(
 #endif
 #endif
 
+#if defined(CONFIG_x86_64)
+  /* x86_64 has no AppleACPIPlatform to publish the PCI host bridge, so describe it here, from
+   * ACPI's MCFG, in the generic ECAM binding PDEcamPCI drives: reg is the ECAM window, ranges
+   * the 32-bit memory windows around it that BARs may use (below the IOAPIC at 0xfec00000, above
+   * the top of low RAM). No interrupt-map: devices use MSI/MSI-X through IOPCIFamily. */
+  DeviceTreeNode *pci = NULL;
+  {
+    UINT64 mcfg = acpi_find_table(ctx, "MCFG");
+    if (mcfg) {
+      UINT64 ecam = *(UINT64 *)(UINTN)(mcfg + 44);
+      UINT32 bus_range[2] = { *(UINT8 *)(UINTN)(mcfg + 54), *(UINT8 *)(UINTN)(mcfg + 55) };
+      UINT64 ecam_end = ecam + ((UINT64)(bus_range[1] - bus_range[0] + 1) << 20);
+      UINT64 low_top = 0;
+      UINTN mm_size = 0, map_key, desc_size;
+      UINT32 desc_ver;
+      EFI_MEMORY_DESCRIPTOR *mm = NULL;
+
+      /* top of RAM below the ECAM window: no BAR may land on it */
+      uefi_call_wrapper(ctx->bs->GetMemoryMap, 5, &mm_size, NULL, &map_key, &desc_size, &desc_ver);
+      mm_size += 8 * sizeof(EFI_MEMORY_DESCRIPTOR);
+      if (!EFI_ERROR(uefi_call_wrapper(ctx->bs->AllocatePool, 3, EfiLoaderData, mm_size, (VOID **)&mm)) &&
+          !EFI_ERROR(uefi_call_wrapper(ctx->bs->GetMemoryMap, 5, &mm_size, mm, &map_key, &desc_size, &desc_ver))) {
+        for (UINTN o = 0; o + desc_size <= mm_size; o += desc_size) {
+          EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)mm + o);
+          UINT64 end = d->PhysicalStart + (d->NumberOfPages << EFI_PAGE_SHIFT);
+          if (d->Type == EfiReservedMemoryType || d->Type == EfiMemoryMappedIO ||
+              d->Type == EfiMemoryMappedIOPortSpace || d->PhysicalStart >= ecam)
+            continue;
+          if (end > low_top)
+            low_top = end;
+        }
+      }
+      if (mm)
+        uefi_call_wrapper(ctx->bs->FreePool, 1, mm);
+      low_top = (low_top + 0xfffff) & ~0xfffffULL;
+
+      /* each ranges entry: pci address (3 cells), cpu address (2), size (2) */
+      UINT32 ranges[2 * 7];
+      UINT32 n = 0;
+      UINT64 win[2][2] = { { low_top, ecam }, { ecam_end, 0xfec00000ULL } };
+      for (UINT32 w = 0; w < 2; w++) {
+        if (win[w][1] <= win[w][0])
+          continue;
+        UINT64 base = win[w][0], size = win[w][1] - win[w][0];
+        UINT32 *e = &ranges[n * 7];
+        /* only PDEcamPCI reads ranges, and its readCells takes a two-cell value as one native
+         * (little-endian) 64-bit word, low cell first - unlike xnu's x86 CellsValue for reg */
+        e[0] = 0x02000000; /* 32-bit memory space */
+        e[1] = (UINT32)base; e[2] = (UINT32)(base >> 32);
+        e[3] = (UINT32)base; e[4] = (UINT32)(base >> 32);
+        e[5] = (UINT32)size; e[6] = (UINT32)(size >> 32);
+        n++;
+      }
+      /* two-cell values are high cell first, as in ranges */
+      UINT64 ecam_size = ecam_end - ecam;
+      UINT32 reg[4] = { (UINT32)(ecam >> 32), (UINT32)ecam, (UINT32)(ecam_size >> 32), (UINT32)ecam_size };
+
+      pci = dt_create_node(ctx);
+      dt_prop_str(ctx, pci, "name", "pci");
+      dt_prop_str(ctx, pci, "device_type", "pci");
+      dt_prop_str(ctx, pci, "compatible", "pci-host-ecam-generic");
+      dt_prop_u32(ctx, pci, "#address-cells", 3);
+      dt_prop_u32(ctx, pci, "#size-cells", 2);
+      dt_prop(ctx, pci, "bus-range", bus_range, sizeof(bus_range));
+      dt_prop(ctx, pci, "reg", reg, sizeof(reg));
+      if (n)
+        dt_prop(ctx, pci, "ranges", ranges, n * 7 * sizeof(UINT32));
+      log_info(L"PCI: ecam 0x%lx-0x%lx buses %u-%u, low RAM top 0x%lx\r\n",
+               ecam, ecam_end, bus_range[0], bus_range[1], low_top);
+    }
+  }
+
+  /* The processors, from ACPI's MADT: one cpu node per enabled local APIC (or x2APIC), reg its
+   * APIC id, in MADT order, the boot processor first as ACPI requires. PDX86PlatformExpert
+   * registers them with ml_processor_register in this order. */
+  DeviceTreeNode *x86_cpus = NULL;
+  {
+    UINT64 madt = acpi_find_table(ctx, "APIC");
+    if (madt) {
+      UINT32 len = *(UINT32 *)(UINTN)(madt + 4);
+      UINT32 count = 0;
+      x86_cpus = dt_create_node(ctx);
+      dt_prop_str(ctx, x86_cpus, "name", "cpus");
+      for (UINT32 o = 44; o + 2 <= len;) {
+        UINT8 type = *(UINT8 *)(UINTN)(madt + o), elen = *(UINT8 *)(UINTN)(madt + o + 1);
+        UINT32 apic = 0xffffffff, flags = 0;
+        if (elen < 2)
+          break;
+        if (type == 0 && elen >= 8) {          /* Processor Local APIC */
+          apic = *(UINT8 *)(UINTN)(madt + o + 3);
+          flags = *(UINT32 *)(UINTN)(madt + o + 4);
+        } else if (type == 9 && elen >= 16) {  /* Processor Local x2APIC */
+          apic = *(UINT32 *)(UINTN)(madt + o + 4);
+          flags = *(UINT32 *)(UINTN)(madt + o + 8);
+        }
+        if (apic != 0xffffffff && (flags & 1) && count < 256) {
+          DeviceTreeNode *cpu = dt_create_node(ctx);
+          dt_prop_str(ctx, cpu, "name", "cpu");
+          dt_prop_str(ctx, cpu, "device_type", "cpu");
+          dt_prop_u32(ctx, cpu, "reg", apic);
+          dt_add_child(ctx, x86_cpus, cpu);
+          count++;
+        }
+        o += elen;
+      }
+      log_info(L"MADT: %u enabled processor(s)\r\n", count);
+    }
+  }
+#endif
+
   DeviceTreeNode *root = dt_create_node(ctx);
   dt_prop_str(ctx, root, "name", "device-tree");
 #if defined(__riscv)
@@ -1991,6 +2101,11 @@ EFI_STATUS dt_build(
    * driver cascade fails to start and XNU hangs waiting for the root device. */
   dt_prop_str(ctx, root, "compatible", "ACPI");
   dt_prop_str(ctx, root, "model", "ACPI");
+#if defined(CONFIG_x86_64)
+  /* the pci node's reg and ranges use 64-bit addresses and sizes */
+  dt_prop_u32(ctx, root, "#address-cells", 2);
+  dt_prop_u32(ctx, root, "#size-cells", 2);
+#endif
 #if defined(__aarch64__) && defined(XNU_LOADER_PLATFORM_GENERIC)
   /* A real board's enabled devices come over from its tree, so the platform
    * expert can publish nubs for them. QEMU virt keeps the tree it always had. */
@@ -2024,6 +2139,12 @@ EFI_STATUS dt_build(
     dt_prop_str(ctx, product, "product-name", "KidoDarwin Virtual Machine");
     dt_add_child(ctx, root, product);
   }
+#if defined(CONFIG_x86_64)
+  if (pci)
+    dt_add_child(ctx, root, pci);
+  if (x86_cpus)
+    dt_add_child(ctx, root, x86_cpus);
+#endif
 #if defined(__aarch64__)
   dt_add_child(ctx, root, cpus);
   dt_add_child(ctx, root, armio);

@@ -31,6 +31,29 @@ let
     toyboxArm64Build
     xcselectArm64eBuild
     zshArm64Build
+    kernelX86_64Build
+    kextsX86_64Build
+    libSystemX86_64Build
+    splitBaseSystemX86_64Minimal
+    zshX86_64Build
+    toyboxX86_64Build
+    iconvX86_64Build
+    libzDylibX86_64Build
+    libbz2DylibX86_64Build
+    liblzmaDylibX86_64Build
+    libutilX86_64Build
+    expatX86_64Build
+    sqliteDylibX86_64Build
+    nghttp2X86_64Build
+    libresslX86_64Build
+    systemConfigurationX86_64Build
+    curlX86_64Build
+    securityX86_64Build
+    coreServicesX86_64Build
+    swVersX86_64Build
+    xcselectX86_64Build
+    ncursesDylibX86_64Build
+    libeditX86_64Build
     ;
   agent = pkgs.callPackage ./agent.nix {
     inherit kido;
@@ -177,6 +200,83 @@ EOF
   };
   oci = pkgs.callPackage ./oci.nix { inherit image created revision; };
 
+  # ---- the native x86_64 image: x86_64 XNU and userland, booted by OVMF from the ESP ----
+  agentX86_64 = pkgs.callPackage ./agent.nix {
+    inherit kido;
+    inherit (toolchain) appleSdk;
+    darwinCrossToolchain = toolchain.darwinCrossToolchainX86_64;
+    libSystem = libSystemX86_64Build;
+    arch = "x86_64";
+  };
+  xnuLoaderX86_64 = (if pkgs.stdenv.hostPlatform.isx86_64 then pkgs else pkgs.pkgsCross.gnu64).callPackage ../../loader { arch = "x86_64"; };
+  kcX86_64 = pkgs.callPackage ../toolchain/kc-arm64.nix {
+    pname = "kido-kc-x86_64";
+    kernel = kernelX86_64Build;
+    inherit kernelSource;
+    kexts = kextsX86_64Build;
+    kcTools = pkgs.callPackage ../../kc-tools { };
+    kcBase = "";
+    kexts' = [
+      "PDX86PlatformExpert" "IOPCIFamily" "corecrypto" "pthread" "amfi" "Sandbox" "PDEcamPCI"
+      "IOStorageFamily" "ext4" "AppleFileSystemDriver" "Ext4FileSystemDriver"
+      "IOVirtIOFamily" "IONetworkingFamily" "IOVirtIOBlock" "IOVirtIONet" "VirtioFS"
+      "PDWatchdog" "PDDiskImages2" "PDLifs" "PDKeyStore"
+    ];
+  };
+  systemConfigurationNoConfigdX86_64 = pkgs.runCommand "kido-systemconfiguration-no-configd-x86_64-0.1" { } ''
+    cp -a ${systemConfigurationX86_64Build} $out
+    chmod -R u+w $out
+    rm -f $out/System/Library/LaunchDaemons/com.apple.configd.plist
+    rm -r $out/usr/libexec/configd $out/usr/sbin/ipconfig $out/System/Library/SystemConfiguration
+  '';
+  containerBaseSystemX86_64 = pkgs.runCommand "kido-basesystem-x86_64-container-0.1" { } ''
+    cp -a ${splitBaseSystemX86_64Minimal} $out
+    chmod -R u+w $out
+    rm -f $out/System/Library/LaunchDaemons/sh.kido.console-login.plist $out/usr/libexec/kido-console-login
+    rm -rf $out/pd-xpc-dev
+  '';
+  rootfsX86_64 = pkgs.callPackage ./rootfs.nix {
+    baseSystem = containerBaseSystemX86_64;
+    extraPackages = [
+      zshX86_64Build toyboxX86_64Build iconvX86_64Build
+      securityX86_64Build systemConfigurationNoConfigdX86_64 coreServicesX86_64Build
+      libzDylibX86_64Build libbz2DylibX86_64Build liblzmaDylibX86_64Build libutilX86_64Build
+      xcselectX86_64Build swVersX86_64Build
+      ncursesDylibX86_64Build libeditX86_64Build curlX86_64Build
+      nghttp2X86_64Build expatX86_64Build sqliteDylibX86_64Build
+      libresslX86_64Build
+      certificatesBundleBuild containerLaunchdSettings
+      agentX86_64.root
+    ];
+    inherit notices;
+  };
+  diskX86_64 = pkgs.callPackage ./disk.nix {
+    rootfs = rootfsX86_64;
+    kc = kcX86_64;
+    xnuLoader = xnuLoaderX86_64;
+    efiBinary = "BOOTX64.EFI";
+    espMB = 64;
+    rootMB = 8126;
+    # kido adds the per-boot ones through QEMU's fw_cfg (opt/sh.kido/boot-args); no NVRAM driver
+    # to wait for on x86_64
+    # intcpumax=0: IOPCIFamily keeps every MSI vector at or below 0xff, where the platform expert
+    # (which targets the boot processor) delivers them
+    bootArgs = "serial=3 kido_rtc_wait=5 kido_rtc_delay=0 kido_quiet_wait=0 kido_nvram_wait=0 intcpumax=0";
+    inherit rootUUID;
+    diskGUID = "da60a1e3-7a76-5799-a44a-22428bf733df";
+    espGUID = "3eacb7ee-b798-5edd-8fd9-d73e6d9772c3";
+    espVolumeId = "ac6a907e";
+    hashSeed = "27d20f07-54f7-5b53-a57d-35cb5beb21f3";
+  };
+  imageX86_64 = pkgs.callPackage ./bake.nix {
+    kc = kcX86_64;
+    loader = xnuLoaderX86_64;
+    loaderFile = "${xnuLoaderX86_64}/img/EFI/BOOT/BOOTX64.EFI";
+    extraLabels = '',"sh.kido.arch":"x86_64"'';
+    disk = diskX86_64;
+    inherit rootUUID created;
+  };
+
 in
 {
   inherit loader rootfs disk image oci notices;
@@ -184,4 +284,6 @@ in
   inherit (klBin) kl;
   inherit (sbomSet) sbom versionsJson;
   kc = kcArm64ReleaseBuild;
+  inherit agentX86_64 kcX86_64 rootfsX86_64 diskX86_64 imageX86_64;
+  ociX86_64 = pkgs.callPackage ./oci.nix { image = imageX86_64; inherit created revision; ociArch = "amd64"; };
 }

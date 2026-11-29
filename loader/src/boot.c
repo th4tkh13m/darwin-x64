@@ -33,7 +33,7 @@ static UINT64 align_up_u64(UINT64 v, UINT64 a) {
 
 /* Walk ACPI XSDT to find a table by 4-byte signature. Returns physical
  * address of the table header, or 0 if not found. */
-static UINT64 acpi_find_table(AppContext *ctx, const CHAR8 *sig) {
+UINT64 acpi_find_table(AppContext *ctx, const CHAR8 *sig) {
   static const EFI_GUID acpi20 = ACPI_20_TABLE_GUID;
 
   /* Find RSDP from EFI configuration table */

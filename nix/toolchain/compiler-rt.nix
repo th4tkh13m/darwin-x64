@@ -9,7 +9,7 @@
 , llvmSrc
 , llvmVersion
 , targetTriple ? "arm64-apple-darwin20.4"
-, targetArchs ? [ "arm64" "arm64e" ]
+, targetArchs ? [ "arm64" "arm64e" "x86_64" ]
 , toolchainTriple ? targetTriple
 , appleSdk
 }:

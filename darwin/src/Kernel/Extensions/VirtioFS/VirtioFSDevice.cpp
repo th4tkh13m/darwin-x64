@@ -8,6 +8,16 @@
 #include <sys/errno.h>
 #include "fuse_proto.h"
 
+// spin-wait hint: arm64 yield, x86 pause
+static inline void kido_cpu_relax(void)
+{
+#if defined(__arm64__) || defined(__aarch64__)
+    __builtin_arm_yield();
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#endif
+}
+
 #define super IOService
 OSDefineMetaClassAndStructors(VirtioFSDevice, IOService)
 
@@ -205,12 +215,19 @@ VirtioFSDevice::setupInterrupt()
     fWorkLoop = IOWorkLoop::workLoop();
     if (!fWorkLoop)
         return false;
+    // msi-x where the platform delivers it (x86_64 has no legacy line), else the legacy line
+    int msi = IOVirtIOTransport::messagedInterruptIndex(fPCIDevice);
     fInterruptSource = IOInterruptEventSource::interruptEventSource(this,
         OSMemberFunctionCast(IOInterruptEventAction, this, &VirtioFSDevice::interruptOccurred),
-        fPCIDevice, 0);
+        fPCIDevice, msi >= 0 ? msi : 0);
     if (!fInterruptSource || fWorkLoop->addEventSource(fInterruptSource) != kIOReturnSuccess) {
         OSSafeReleaseNULL(fInterruptSource);
         return false;
+    }
+    if (msi >= 0) {
+        VirtQueue *queues[] = { &fQueues[0], &fQueues[1] };
+        if (!fTransport.useMsix(queues, 2))
+            return false;
     }
     return true;
 }
@@ -357,7 +374,7 @@ VirtioFSDevice::spinLocked(virtiofs_poll_t done, void *arg, uint32_t datalen)
         unlockAndReap();
         while (!(ready = used->idx != __atomic_load_n(&vq->lastUsedIdx, __ATOMIC_RELAXED)) && !done(arg) &&
                mach_absolute_time() < limit)
-            __builtin_arm_yield();
+            kido_cpu_relax();
         IOLockLock(fLock);
         if (ready)
             drainLocked(kRequests);

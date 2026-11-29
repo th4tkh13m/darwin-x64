@@ -1,7 +1,7 @@
 # KidoDarwin
 
 KidoDarwin is a small, open-source Darwin system for Apple Silicon. It boots Apple's XNU kernel in a
-virtual machine and runs macOS command-line tools. [kido](https://github.com/kido-sh/kido) uses it
+virtual machine and runs macOS command-line tools. [kido](https://github.com/th4tkh13m/kido-x64) uses it
 as the system inside every container.
 
 ```console
@@ -32,19 +32,26 @@ macOS command-line tools run unchanged, as long as KidoDarwin has the functions 
 use. Like macOS, it runs arm64 and arm64e tools on arm64e system libraries: dyld, libSystem,
 libobjc, libc++ and the libraries Apple's own /bin/ls and /usr/bin/grep link are arm64e. Its other
 libraries are still arm64 only, which arm64e tools cannot load.
-[kido's README](https://github.com/kido-sh/kido#examples) shows how to build an image with your
+[kido's README](https://github.com/th4tkh13m/kido-x64#examples) shows how to build an image with your
 own tool in it.
 
 ## Build it
 
-The build uses Nix with flakes on aarch64 Linux. On a Mac, run it in a Linux VM or container that
-has Nix. It builds everything from source.
+The build uses Nix with flakes on aarch64 or x86_64 Linux. On a Mac, run it in a Linux VM or
+container that has Nix. It builds everything from source. Either host builds the same arm64 image,
+since everything in it is cross-compiled to Darwin; on an x86_64 laptop,
+[kido-x64](https://github.com/th4tkh13m/kido-x64) then runs it under QEMU TCG.
 
 ```sh
 nix build .#oci                  # the image, as an OCI image layout
 tar -C result -cf darwin.tar .
 kido load -i darwin.tar          # on the Mac: loads it as darwin:latest
 ```
+
+`.#oci-x86_64` builds the native x86_64 image: x86_64 XNU (RELEASE_X86_64), the kexts with
+`PDX86PlatformExpert` (interrupts, processors, RTC and power for QEMU q35 + OVMF) and the x86_64
+userland. kido-x64 runs it under KVM on an x86_64 Linux host. `.#kernel-x86_64`, `.#kexts-x86_64`,
+`.#loader-x86_64` and `.#basesystem-x86_64` build its parts.
 
 `.#image` builds the same image as a plain directory with `kernel`, `initrd.cpio`, `disk.img` and
 `image.json`. `kido image import` reads that directory.

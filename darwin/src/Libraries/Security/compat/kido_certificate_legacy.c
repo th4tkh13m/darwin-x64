@@ -10,11 +10,16 @@
 SecKeyRef SecCertificateCopyPublicKey_ios(SecCertificateRef certificate);
 CFDataRef SecCertificateCopySerialNumber_ios(SecCertificateRef certificate);
 
+#if TARGET_CPU_ARM64
+/* On arm64 macOS SecCertificate.c renames its own SecCertificateCopyPublicKey_ios to
+ * _SecCertificateCopyPublicKey, so the _ios name is provided here; elsewhere (x86_64) it keeps
+ * the name and defining it again would be a duplicate. */
 SecKeyRef
 SecCertificateCopyPublicKey_ios(SecCertificateRef certificate)
 {
     return SecCertificateCopyKey(certificate);
 }
+#endif
 
 CFDataRef
 SecCertificateCopySerialNumber_ios(SecCertificateRef certificate)

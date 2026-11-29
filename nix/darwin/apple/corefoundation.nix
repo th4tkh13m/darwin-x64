@@ -70,10 +70,10 @@ stdenv.mkDerivation {
     {
       echo '--- !tapi-tbd'
       echo 'tbd-version: 4'
-      echo 'targets: [ arm64-macos ]'
+      echo 'targets: [ arm64-macos, x86_64-macos ]'
       echo 'install-name: /usr/lib/libFoundation.dylib'
       echo 'exports:'
-      echo '  - targets: [ arm64-macos ]'
+      echo '  - targets: [ arm64-macos, x86_64-macos ]'
       echo '    symbols: [ ${lib.concatStringsSep ", " (map (s: "'" + s + "'") nsReexportSymbols)} ]'
       echo '    objc-classes: [ ${lib.concatStringsSep ", " nsReexportClasses} ]'
       echo '    objc-eh-types: [ NSException ]'

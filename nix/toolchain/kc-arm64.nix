@@ -5,10 +5,14 @@
 , kernelSource
 , kexts
 , kcBase ? "fffffe0006000000"
+# the native x86_64 port passes its own kexts, an empty kcBase (x86_64 places them itself) and
+# its own name
+, kexts' ? null
+, pname ? "kido-kc-arm64"
 }:
 
 let
-  baseKexts = [
+  defaultKexts = [
     "IOPCIFamily"
     "corecrypto"
     "pthread"
@@ -32,11 +36,12 @@ let
     "PDLifs"
     "PDKeyStore"
   ];
+  baseKexts = if kexts' != null then kexts' else defaultKexts;
   darwinKernelVersion = "25.5.0";
   darwinKernelVersionShort = "25.5";
 in
 stdenv.mkDerivation {
-  pname = "kido-kc-arm64";
+  inherit pname;
   version = "0.1";
 
   dontUnpack = true;
@@ -67,7 +72,7 @@ stdenv.mkDerivation {
     # Must match ARM64_KC_BASE in xnu's MakeInc.def.in: XNU locates the
     # collection header at VM_KERNEL_LINK_ADDRESS, which is compiled in.
     ${kcTools}/bin/kc-builder \
-      -kc-base ${kcBase} \
+      ${lib.optionalString (kcBase != "") "-kc-base ${kcBase}"} \
       -kernel "$KERNEL_BIN" \
       ${lib.concatMapStrings (k: "-kext \"$KEXTS/${k}.kext\" \\\n      ") baseKexts}\
       "''${codeless[@]}" \

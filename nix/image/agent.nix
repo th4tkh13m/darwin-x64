@@ -12,10 +12,16 @@
 , appleSdk
 , libSystem
 , kido
+# arm64 for the shipping image, x86_64 for the native x86_64 port
+, arch ? "arm64"
 }:
 
 let
   version = kido.shortRev or "dev";
+  isArm = arch == "arm64";
+  rustTarget = if isArm then "aarch64-apple-darwin" else "x86_64-apple-darwin";
+  rustTargetEnv = builtins.replaceStrings [ "-" ] [ "_" ] rustTarget;
+  triple = "${arch}-apple-darwin20.4";
 
   # Provide rustlib/src/rust/library in rustc's sysroot so `-Z build-std` works purely offline
   # without touching the network.
@@ -53,8 +59,8 @@ let
     env = {
       RUSTC_BOOTSTRAP = "1";
       DARWIN_SDK_ROOT = sdkRoot;
-      CC_aarch64_apple_darwin = "${darwinCrossToolchain}/bin/arm64-apple-darwin20.4-clang";
-      AR_aarch64_apple_darwin = "${darwinCrossToolchain}/bin/arm64-apple-darwin20.4-ar";
+      "CC_${rustTargetEnv}" = "${darwinCrossToolchain}/bin/${triple}-clang";
+      "AR_${rustTargetEnv}" = "${darwinCrossToolchain}/bin/${triple}-ar";
     };
 
     configurePhase = ''
@@ -91,7 +97,7 @@ let
         esac
         out_args+=("$a")
       done
-      exec "${darwinCrossToolchain}/bin/arm64-apple-darwin20.4-clang" \
+      exec "${darwinCrossToolchain}/bin/${triple}-clang" \
         -L"${libSystem}/usr/lib" \
         -Wl,-dylib_file,/usr/lib/system/libdyld.dylib:"${libSystem}/usr/lib/system/libdyld.dylib" \
         -Wl,-dylinker_install_name,/usr/lib/dyld \
@@ -106,16 +112,16 @@ let
       [source.vendored-sources]
       directory = "$vendor"
 
-      [target.aarch64-apple-darwin]
+      [target.${rustTarget}]
       linker = "$TMPDIR/darwin-linker"
-      ar = "${darwinCrossToolchain}/bin/arm64-apple-darwin20.4-ar"
+      ar = "${darwinCrossToolchain}/bin/${triple}-ar"
       rustflags = [
-        "-C", "target-cpu=apple-a10",
+      ${lib.optionalString isArm ''"-C", "target-cpu=apple-a10",
         "-C", "target-feature=+aes,+neon",
+        "--cfg", "aes_armv8",
+        "--cfg", "polyval_armv8",''}
         "-C", "link-arg=-Wl,-dead_strip_dylibs",
         "-C", "link-arg=-Wl,-x",
-        "--cfg", "aes_armv8",
-        "--cfg", "polyval_armv8",
       ]
       EOF
 
@@ -128,7 +134,7 @@ let
       cargo build \
         --release \
         --offline \
-        --target aarch64-apple-darwin \
+        --target ${rustTarget} \
         -Z build-std=core,alloc,std,panic_abort \
         -j "$NIX_BUILD_CORES"
       runHook postBuild
@@ -139,16 +145,17 @@ let
 
     installPhase = ''
       runHook preInstall
-      install -Dm755 target/aarch64-apple-darwin/release/kido-agent "$out/bin/kido-agent"
+      install -Dm755 target/${rustTarget}/release/kido-agent "$out/bin/kido-agent"
 
       # Mandatory linkage gate: must link ONLY /usr/lib/libSystem.B.dylib.
-      deps=$(arm64-apple-darwin20.4-otool -L "$out/bin/kido-agent" \
+      deps=$(${triple}-otool -L "$out/bin/kido-agent" \
         | tail -n +2 | awk '{ print $1 }' | LC_ALL=C sort)
       if [ "$deps" != "/usr/lib/libSystem.B.dylib" ]; then
         echo "ERROR: unexpected dynamic library dependencies in kido-agent:" >&2
-        arm64-apple-darwin20.4-otool -L "$out/bin/kido-agent" >&2
+        ${triple}-otool -L "$out/bin/kido-agent" >&2
         exit 1
       fi
+    '' + lib.optionalString isArm ''
 
       # Mandatory ISA gate: ZERO ARMv8.1+/v8.3+/v8.4+ instructions (LSE, LRCPC/LRCPC2, FLAGM, SB, PAC).
       # Uses llvm-objdump (arm64-apple-darwin20.4-objdump) because host cctools otool is built
@@ -168,6 +175,7 @@ let
         exit 1
       fi
       echo "ISA gate passed: $insn_count instructions disassembled, 0 forbidden instructions"
+    '' + ''
 
       runHook postInstall
     '';

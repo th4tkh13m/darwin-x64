@@ -126,6 +126,10 @@ if(NOT PUREDARWIN_OSX_ARCH STREQUAL PUREDARWIN_ARCH)
     set(CMAKE_OSX_ARCHITECTURES "${PUREDARWIN_OSX_ARCH}")
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -Wl,-fixup_chains")
     string(APPEND CMAKE_SHARED_LINKER_FLAGS " -Wl,-fixup_chains")
+elseif(PUREDARWIN_ARCH STREQUAL "x86_64")
+    # The cross compiler's wrapper defaults to arm64-apple-macosx; a target that adds no -arch of
+    # its own would otherwise come out arm64 in an x86_64 build.
+    set(CMAKE_OSX_ARCHITECTURES "x86_64")
 endif()
 
 execute_process(

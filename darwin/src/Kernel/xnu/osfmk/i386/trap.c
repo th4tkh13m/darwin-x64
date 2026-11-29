@@ -138,6 +138,7 @@ extern int insn_copyin_count;
  * the trap path.
  */
 static TUNABLE(bool, pd_fault_trace, "pd_fault_trace", false);
+static void pd_dump_user_fault(x86_saved_state_t *saved_state, uint64_t rip);
 
 /*
  * Forward declarations
@@ -1369,6 +1370,9 @@ user_trap(
 			    user_proc ? proc_pid(user_proc) : -1,
 			    (unsigned long long)rip, err,
 			    (unsigned long long)(is_saved_state64(saved_state) ? saved_state64(saved_state)->isf.rsp : 0));
+			if (is_saved_state64(saved_state)) {
+				pd_dump_user_fault(saved_state, rip);
+			}
 		}
 		exc = EXC_BAD_ACCESS;
 		code = EXC_I386_GPFLT;
@@ -1433,61 +1437,7 @@ user_trap(
 		}
 		if (pd_fault_trace && is_saved_state64(saved_state)) {
 			x86_saved_state64_t *r = saved_state64(saved_state);
-			printf("registers: rax=0x%llx rbx=0x%llx rcx=0x%llx rdx=0x%llx rdi=0x%llx rsi=0x%llx rbp=0x%llx\n",
-			    (unsigned long long)r->rax, (unsigned long long)r->rbx,
-			    (unsigned long long)r->rcx, (unsigned long long)r->rdx,
-			    (unsigned long long)r->rdi, (unsigned long long)r->rsi,
-			    (unsigned long long)r->rbp);
-			uint8_t insn[16];
-			bool readable = true;
-			for (int i = 0; i < 16; i++) {
-				if (copyin((user_addr_t)(rip + (uint64_t)i),
-				    (char *)&insn[i], 1) != 0) {
-					readable = false;
-					break;
-				}
-			}
-			printf("instruction bytes:");
-			if (readable) {
-				for (int i = 0; i < 16; i++) {
-					printf(" %02x", insn[i]);
-				}
-			} else {
-				printf(" <unreadable>");
-			}
-			printf("\n");
-			uint64_t urbp = r->rbp;
-			printf("rbp-chain backtrace:");
-			for (int i = 0; i < 32 && urbp != 0; i++) {
-				uint64_t frame[2] = { 0, 0 };
-				if (copyin((user_addr_t)urbp, (char *)frame, 16) != 0 ||
-				    frame[1] < 0x1000ULL || frame[1] > 0x800000000000ULL) {
-					break;
-				}
-				printf(" 0x%llx", (unsigned long long)frame[1]);
-				if (frame[0] <= urbp) {
-					break;
-				}
-				urbp = frame[0];
-			}
-			printf("\n");
-			uint64_t ursp = saved_state64(saved_state)->isf.rsp;
-			printf("rsp=0x%llx user-stack code addrs:", (unsigned long long)ursp);
-			int shown = 0;
-			for (int i = 0; i < 2048 && shown < 24; i++) {
-				uint64_t w = 0;
-				/* rsp may sit just inside the protected guard region; skip
-				 * unreadable words rather than stopping, so we reach the valid
-				 * frames just above the accessible-stack boundary. */
-				if (copyin((user_addr_t)(ursp + (uint64_t)i * 8), (char *)&w, 8) != 0) {
-					continue;
-				}
-				/* print values that look like userland text return addresses */
-				if (w > 0x100000000ULL && w < 0x800000000000ULL) {
-					printf(" 0x%llx", (unsigned long long)w);
-					shown++;
-				}
-			}
+			pd_dump_user_fault(saved_state, rip);
 			printf("\n");
 		}
 		exc = EXC_BAD_ACCESS;
@@ -1952,3 +1902,66 @@ recoverable_kernel_trap_test(__unused int64_t in, int64_t *out)
 
 SYSCTL_TEST_REGISTER(recoverable_kernel_trap, recoverable_kernel_trap_test);
 #endif
+
+/* pd_fault_trace: a user fault's registers, instruction bytes and return addresses */
+static void
+pd_dump_user_fault(x86_saved_state_t *saved_state, uint64_t rip)
+{
+	x86_saved_state64_t *r = saved_state64(saved_state);
+	printf("registers: rax=0x%llx rbx=0x%llx rcx=0x%llx rdx=0x%llx rdi=0x%llx rsi=0x%llx rbp=0x%llx\n",
+	    (unsigned long long)r->rax, (unsigned long long)r->rbx,
+	    (unsigned long long)r->rcx, (unsigned long long)r->rdx,
+	    (unsigned long long)r->rdi, (unsigned long long)r->rsi,
+	    (unsigned long long)r->rbp);
+	uint8_t insn[16];
+	bool readable = true;
+	for (int i = 0; i < 16; i++) {
+		if (copyin((user_addr_t)(rip + (uint64_t)i),
+		    (char *)&insn[i], 1) != 0) {
+			readable = false;
+			break;
+		}
+	}
+	printf("instruction bytes:");
+	if (readable) {
+		for (int i = 0; i < 16; i++) {
+			printf(" %02x", insn[i]);
+		}
+	} else {
+		printf(" <unreadable>");
+	}
+	printf("\n");
+	uint64_t urbp = r->rbp;
+	printf("rbp-chain backtrace:");
+	for (int i = 0; i < 32 && urbp != 0; i++) {
+		uint64_t frame[2] = { 0, 0 };
+		if (copyin((user_addr_t)urbp, (char *)frame, 16) != 0 ||
+		    frame[1] < 0x1000ULL || frame[1] > 0x800000000000ULL) {
+			break;
+		}
+		printf(" 0x%llx", (unsigned long long)frame[1]);
+		if (frame[0] <= urbp) {
+			break;
+		}
+		urbp = frame[0];
+	}
+	printf("\n");
+	uint64_t ursp = saved_state64(saved_state)->isf.rsp;
+	printf("rsp=0x%llx user-stack code addrs:", (unsigned long long)ursp);
+	int shown = 0;
+	for (int i = 0; i < 2048 && shown < 24; i++) {
+		uint64_t w = 0;
+		/* rsp may sit just inside the protected guard region; skip
+		 * unreadable words rather than stopping, so we reach the valid
+		 * frames just above the accessible-stack boundary. */
+		if (copyin((user_addr_t)(ursp + (uint64_t)i * 8), (char *)&w, 8) != 0) {
+			continue;
+		}
+		/* print values that look like userland text return addresses */
+		if (w > 0x100000000ULL && w < 0x800000000000ULL) {
+			printf(" 0x%llx", (unsigned long long)w);
+			shown++;
+		}
+	}
+	printf("\n");
+}

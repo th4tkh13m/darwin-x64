@@ -42,9 +42,11 @@ let
     "objc-sel-set" "objc-sync" "objc-typeencoding" "objc-weak" "objc-zalloc"
     "Object" "Protocol"
   ];
+  # the messengers and block trampolines are per-architecture assembly; arm64e uses arm64's
+  asmArch = if arch == "x86_64" then "x86_64" else "arm64";
   asmSrcs = [
-    "Messengers.subproj/objc-msg-arm64"
-    "objc-blocktramps-arm64"
+    "Messengers.subproj/objc-msg-${asmArch}"
+    "objc-blocktramps-${asmArch}"
     "objc-sel-table"
   ];
 in

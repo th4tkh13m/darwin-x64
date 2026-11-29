@@ -133,7 +133,7 @@ static IOMemoryMap *mapBar(IOPCIDevice *pci, uint8_t bar)
 IOVirtIOTransport::IOVirtIOTransport()
     : fPCIDevice(0), fCommonCfgMap(0), fNotifyCfgMap(0), fIsrCfgMap(0), fDeviceCfgMap(0),
       fCommonCfg(0), fNotifyCfg(0), fIsrCfg(0), fDeviceCfg(0), fNotifyOffMultiplier(0),
-      fNotifyLength(0), fDeviceCfgLength(0), fShmCount(0)
+      fNotifyLength(0), fDeviceCfgLength(0), fShmCount(0), fMsix(false)
 {
 }
 
@@ -337,7 +337,36 @@ IOVirtIOTransport::isDeviceOk()
 uint8_t
 IOVirtIOTransport::readIsr()
 {
+    if (fMsix)
+        return 1;
     return fIsrCfg ? r8(fIsrCfg) : 0;
+}
+
+int
+IOVirtIOTransport::messagedInterruptIndex(IOPCIDevice *pci)
+{
+    int type;
+
+    for (int i = 0; i < 64; i++) {
+        if (pci->getInterruptType(i, &type) != kIOReturnSuccess)
+            return -1;
+        if (type & kIOInterruptTypePCIMessaged)
+            return i;
+    }
+    return -1;
+}
+
+bool
+IOVirtIOTransport::useMsix(VirtQueue *const *queues, unsigned count)
+{
+    for (unsigned i = 0; i < count; i++) {
+        if (!setMsixVectors(queues[i], 0, kNoVector)) {
+            IOLog("IOVirtIOTransport: queue %u refused msi-x entry 0\n", queues[i]->queueIndex);
+            return false;
+        }
+    }
+    fMsix = true;
+    return true;
 }
 
 // with msi-x enabled every interrupt source needs a table entry, else the device raises nothing for it.

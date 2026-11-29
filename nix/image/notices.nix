@@ -107,9 +107,9 @@ runCommand "kido-notices" { nativeBuildInputs = [ unzip python3 ]; } ''
   mkdir -p $d
 
   cat > $out/usr/share/doc/kido/SOURCE <<'EOF'
-  KidoDarwin is built from https://github.com/kido-sh/darwin at revision ${revision}.
+  KidoDarwin is built from https://github.com/th4tkh13m/darwin-x64 at revision ${revision}.
   Its third-party packages come from nixpkgs ${nixpkgsRev}, and kido-agent and kl from
-  https://github.com/kido-sh/kido at revision ${kido.rev or "unknown"}.
+  https://github.com/th4tkh13m/kido-x64 at revision ${kido.rev or "unknown"}.
   EOF
   install -Dm644 ${notice} $out/usr/share/doc/kido/NOTICE
   install -Dm644 ${versionsJson} $out/usr/share/doc/kido/versions.json

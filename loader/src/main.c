@@ -44,6 +44,56 @@ static BOOLEAN boot_args_has_rd(const CHAR8 *args) {
 
 // held at power-on like a Mac's command keys: V boots verbose with the text console kept live, S single-user
 // keys typed during the firmware are buffered, so a short poll catches them
+#if defined(PD_ARCH_X86)
+/* QEMU's fw_cfg over its x86 I/O ports: the selector at 0x510, the data at 0x511. */
+static inline void fwcfg_select(UINT16 key) { __asm__ volatile ("outw %0, %1" : : "a"(key), "Nd"((UINT16)0x510)); }
+static inline UINT8 fwcfg_byte(void) { UINT8 v; __asm__ volatile ("inb %1, %0" : "=a"(v) : "Nd"((UINT16)0x511)); return v; }
+
+static UINT32 fwcfg_be(UINTN n) {
+  UINT32 v = 0;
+  while (n--)
+    v = (v << 8) | fwcfg_byte();
+  return v;
+}
+
+/* The fw_cfg file called name (as QEMU's -fw_cfg name=... gives it), NUL-terminated in a new pool
+ * buffer the caller frees, or NULL when there is no fw_cfg or no such file. kido passes a
+ * container's boot-args this way on x86_64, where OVMF boots the ESP and there is no -append. */
+static CHAR8 *fwcfg_read_file(AppContext *ctx, const CHAR8 *name) {
+  fwcfg_select(0x0000);
+  if (fwcfg_byte() != 'Q' || fwcfg_byte() != 'E' || fwcfg_byte() != 'M' || fwcfg_byte() != 'U')
+    return NULL;
+  fwcfg_select(0x0019);
+  UINT32 count = fwcfg_be(4);
+  for (UINT32 i = 0; i < count && i < 4096; i++) {
+    UINT32 size = fwcfg_be(4);
+    UINT16 key = (UINT16)fwcfg_be(2);
+    CHAR8 fname[56];
+    fwcfg_be(2);
+    for (UINTN j = 0; j < sizeof(fname); j++)
+      fname[j] = (CHAR8)fwcfg_byte();
+    UINTN k = 0;
+    while (k < sizeof(fname) && name[k] && fname[k] == name[k])
+      k++;
+    if (k == sizeof(fname) || name[k] != '\0' || fname[k] != '\0')
+      continue;
+    if (size == 0 || size > 4096)
+      return NULL;
+    CHAR8 *buf = NULL;
+    if (EFI_ERROR(uefi_call_wrapper(ctx->bs->AllocatePool, 3, EfiLoaderData, (UINTN)size + 1, (VOID **)&buf)))
+      return NULL;
+    fwcfg_select(key);
+    for (UINT32 j = 0; j < size; j++)
+      buf[j] = (CHAR8)fwcfg_byte();
+    while (size > 0 && (buf[size - 1] == '\n' || buf[size - 1] == ' ' || buf[size - 1] == '\0'))
+      size--;
+    buf[size] = '\0';
+    return buf;
+  }
+  return NULL;
+}
+#endif
+
 static VOID boot_keys_apply(AppContext *ctx, CONST CHAR8 **cmdline, BOOLEAN *owned) {
   EFI_INPUT_KEY key;
   BOOLEAN verbose = FALSE, single = FALSE;
@@ -558,6 +608,31 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
   } else {
     log_info(L"no boot-args.txt found (%r); using default boot args\r\n", args_status);
   }
+#if defined(PD_ARCH_X86)
+  /* the host's per-boot arguments (kido: addresses, time, the agent's secret) follow the ESP's */
+  {
+    CHAR8 *extra = fwcfg_read_file(&ctx, (const CHAR8 *)"opt/sh.kido/boot-args");
+    if (extra) {
+      UINTN a = 0, b = 0;
+      while (cmdline[a]) a++;
+      while (extra[b]) b++;
+      CHAR8 *joined = NULL;
+      if (b > 0 && !EFI_ERROR(uefi_call_wrapper(ctx.bs->AllocatePool, 3, EfiLoaderData, a + 1 + b + 1, (VOID **)&joined))) {
+        CopyMem(joined, cmdline, a);
+        joined[a] = ' ';
+        CopyMem(joined + a + 1, extra, b);
+        joined[a + 1 + b] = '\0';
+        if (cmdline_owned)
+          app_free_pool(&ctx, (VOID *)(UINTN)cmdline);
+        cmdline = joined;
+        cmdline_owned = TRUE;
+        /* never the text: it carries the agent's secret */
+        log_info(L"fw_cfg boot-args: %u bytes appended\r\n", (UINT32)b);
+      }
+      app_free_pool(&ctx, extra);
+    }
+  }
+#endif
   boot_keys_apply(&ctx, &cmdline, &cmdline_owned);
   if (!boot_cmdline_has_flag(cmdline, (const CHAR8 *)"-v"))
     log_screen_quiet();

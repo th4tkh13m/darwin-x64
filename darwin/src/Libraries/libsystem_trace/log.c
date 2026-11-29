@@ -880,10 +880,16 @@ OS_EXPORT OS_NOTHROW
 void
 os_log_with_args(os_log_t oslog, os_log_type_t type, const char* format, va_list args, void* ret_addr)
 {
-    struct pd_os_log_args a = { &args, NULL, NULL, true, errno };
+    /* a va_list parameter is an array that decayed to a pointer on x86_64, so &args is not a
+     * va_list *; take the address of a real va_list (arm64's va_list is a plain pointer, where
+     * &args happened to work) */
+    va_list ap;
+    va_copy(ap, args);
+    struct pd_os_log_args a = { &ap, NULL, NULL, true, errno };
 
     (void)ret_addr;
     pd_os_log_send(oslog, type, format, &a);
+    va_end(ap);
 }
 
 __WATCHOS_AVAILABLE(3.0) __OSX_AVAILABLE(10.12) __IOS_AVAILABLE(10.0) __TVOS_AVAILABLE(10.0)
@@ -1162,10 +1168,14 @@ void _os_trace_encode_and_send(void* dso,
     va_list args,
     uint32_t flags)
 {
-    struct pd_os_log_args a = { &args, NULL, NULL, false, errno };
+    /* as in os_log_with_args: &args of a va_list parameter is no va_list * on x86_64 */
+    va_list ap;
+    va_copy(ap, args);
+    struct pd_os_log_args a = { &ap, NULL, NULL, false, errno };
 
     (void)dso; (void)flags;
     pd_os_log_send(log, type, format, &a);
+    va_end(ap);
 }
 
 void _os_trace_debug(const char* message)

@@ -7,6 +7,8 @@
 , image
 , created
 , revision
+# the index entry's platform architecture: amd64 for the native x86_64 image
+, ociArch ? "arm64"
 }:
 
 runCommand "kido-image-oci" { nativeBuildInputs = [ zstd jq ]; } ''
@@ -42,7 +44,7 @@ runCommand "kido-image-oci" { nativeBuildInputs = [ zstd jq ]; } ''
   {
     echo -n '{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":['
     echo -n "{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",$(blob manifest.json),"
-    echo -n '"artifactType":"application/vnd.kido.image.v1","platform":{"architecture":"arm64","os":"darwin"},'
+    echo -n '"artifactType":"application/vnd.kido.image.v1","platform":{"architecture":"${ociArch}","os":"darwin"},'
     echo -n '"annotations":{"io.containerd.image.name":"darwin:latest","org.opencontainers.image.ref.name":"latest"}}]}'
   } > $out/index.json
   echo -n '{"imageLayoutVersion":"1.0.0"}' > $out/oci-layout

@@ -7,6 +7,16 @@
 #include <kern/clock.h>
 #include <libkern/OSByteOrder.h>
 
+// spin-wait hint: arm64 yield, x86 pause
+static inline void kido_cpu_relax(void)
+{
+#if defined(__arm64__) || defined(__aarch64__)
+    __builtin_arm_yield();
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#endif
+}
+
 #define super IOAccelerator
 OSDefineMetaClassAndStructors(IOAccelerator, IOService)
 OSDefineMetaClassAndStructors(VirtioMetalDevice, IOAccelerator)
@@ -723,7 +733,7 @@ VirtioMetalDevice::submitRPC(const struct kmtl_req_hdr *req,
            mach_absolute_time() < spinLimit) {
         if (usedHdr->idx != __atomic_load_n(&fCmdQueue.lastUsedIdx, __ATOMIC_RELAXED))
             break;
-        __builtin_arm_yield();
+        kido_cpu_relax();
     }
     IOLockLock(fLock);
     drainLocked();
